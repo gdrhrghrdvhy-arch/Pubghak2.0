@@ -4,9 +4,25 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission"
+        xmlns:tools="http://schemas.android.com/tools"/>
+
+    <queries>
+        <package android:name="com.tencent.ig"/>
+        <package android:name="com.rekoo.pubgm"/>
+        <package android:name="com.pubg.krmobile"/>
+        <package android:name="com.vng.pubgmobile"/>
+        <package android:name="com.pubg.imobile"/>
+        <package android:name="com.tencent.tmgp.pubgmhd"/>
+        <package android:name="com.lulu.super"/>
+        <package android:name="com.lbe.parallel.intl"/>
+        <package android:name="com.excelliance.dualaid"/>
+    </queries>
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:label="Tiffany Loader"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
