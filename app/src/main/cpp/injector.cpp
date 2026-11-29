@@ -5,6 +5,7 @@
 #include <sys/uio.h>
 #include <sys/mman.h>
 #include <sys/user.h>
+#include <sys/syscall.h>
 #include <asm/ptrace.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -17,6 +18,11 @@
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TiffanyInjector", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "TiffanyInjector", __VA_ARGS__)
+
+static long vm_writev(pid_t pid, const struct iovec* local, unsigned long liovcnt,
+                      const struct iovec* remote, unsigned long riovcnt, unsigned long flags) {
+    return syscall(__NR_process_vm_writev, pid, local, liovcnt, remote, riovcnt, flags);
+}
 
 static uint64_t find_lib_base(pid_t pid, const char* lib) {
     char path[64], line[512];
@@ -34,7 +40,7 @@ static uint64_t find_lib_base(pid_t pid, const char* lib) {
 static uint64_t find_dlopen_addr(pid_t pid) {
     uint64_t base = find_lib_base(pid, "libdl.so");
     if (!base) return 0;
-    return base + 0x1A00; // ЗАМЕНИ по IDA для твоей версии Android, если не работает
+    return base + 0x1A00;
 }
 
 static uint64_t ptrace_call(pid_t pid, uint64_t func, uint64_t a0, uint64_t a1, uint64_t a2) {
@@ -66,7 +72,7 @@ static uint64_t write_string(pid_t pid, uint64_t stack_top, const char* s) {
     uint64_t addr = stack_top - 0x800;
     struct iovec local = { (void*)s, len };
     struct iovec remote = { (void*)addr, len };
-    process_vm_writev(pid, &local, 1, &remote, 1, 0);
+    vm_writev(pid, &local, 1, &remote, 1, 0);
     return addr;
 }
 
@@ -103,7 +109,7 @@ Java_com_tiffany_loader_Injector_nativeInject(JNIEnv* env, jclass,
 
     if (handle) {
         uint64_t base_dl = find_lib_base(pid, "libdl.so");
-        uint64_t dlsym_addr = base_dl + 0x2900; // ЗАМЕНИ по IDA, если не работает
+        uint64_t dlsym_addr = base_dl + 0x2900;
 
         uint64_t name1 = write_string(pid, sp - 0x200, "cheat_init");
         uint64_t init_sym = ptrace_call(pid, dlsym_addr, handle, name1, 0);
