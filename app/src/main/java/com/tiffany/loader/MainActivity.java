@@ -33,8 +33,8 @@ public class MainActivity extends Activity {
             log("— status —");
             log("virtual engine : " + (vcore != null ? "OK" : "NOT INIT"));
             log("base.apk       : " + (AssetUtil.exists(this, "base.apk") ? "FOUND" : "MISSING"));
-            log("cheat.so       : " + (AssetUtil.exists(this, "cheat.so") ? "FOUND" : "MISSING"));
             log("menu_bg.png    : " + (AssetUtil.exists(this, "menu_bg.png") ? "FOUND" : "MISSING"));
+            log("cheat.so       : " + new File(getApplicationInfo().nativeLibraryDir, "libcheat.so").exists());
             log("game process   : " + (gameRunning ? "RUNNING" : "STOPPED"));
             log("cheat hook     : " + (cheatAttached ? "ATTACHED" : "DETACHED"));
             log("— end —\n");
@@ -55,8 +55,7 @@ public class MainActivity extends Activity {
             DisplayMetrics dm = getResources().getDisplayMetrics();
             int sw = dm.widthPixels, sh = dm.heightPixels;
 
-            File cheatFile = new File(getFilesDir(), "cheat.so");
-            AssetUtil.copyAsset(this, "cheat.so", cheatFile);
+            String cheatPath = getApplicationInfo().nativeLibraryDir + "/libcheat.so";
 
             File bgFile = new File(getFilesDir(), "menu_bg.png");
             AssetUtil.copyAsset(this, "menu_bg.png", bgFile);
@@ -65,7 +64,7 @@ public class MainActivity extends Activity {
                 boolean ok = Injector.waitAndInject(
                         "com.tencent.ig",
                         "libUE4.so",
-                        cheatFile.getAbsolutePath(),
+                        cheatPath,
                         bgFile.getAbsolutePath(),
                         sw, sh);
                 ui.post(() -> {
@@ -83,7 +82,7 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 boolean ok = Injector.waitAndInject(
                         "com.tencent.ig", "libUE4.so",
-                        new File(getFilesDir(), "cheat.so").getAbsolutePath(),
+                        getApplicationInfo().nativeLibraryDir + "/libcheat.so",
                         new File(getFilesDir(), "menu_bg.png").getAbsolutePath(),
                         1080, 2400);
                 ui.post(() -> {
