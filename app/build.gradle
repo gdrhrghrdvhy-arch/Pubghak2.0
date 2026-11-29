@@ -17,8 +17,6 @@ android {
         externalNativeBuild { cmake { cppFlags "-std=c++17" } }
     }
 
-    buildFeatures { prefab true }
-
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
@@ -33,5 +31,4 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'com.bytedance.android:shadowhook:1.0.10'
 }
