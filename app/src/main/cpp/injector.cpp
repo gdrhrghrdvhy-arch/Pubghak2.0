@@ -43,6 +43,12 @@ static uint64_t find_dlopen_addr(pid_t pid) {
     return base + 0x1A00;
 }
 
+static uint64_t find_dlsym_addr(pid_t pid) {
+    uint64_t base = find_lib_base(pid, "libdl.so");
+    if (!base) return 0;
+    return base + 0x2900;
+}
+
 static uint64_t ptrace_call(pid_t pid, uint64_t func, uint64_t a0, uint64_t a1, uint64_t a2) {
     struct user_pt_regs regs, saved;
     struct iovec io = { &regs, sizeof(regs) };
@@ -108,8 +114,7 @@ Java_com_tiffany_loader_Injector_nativeInject(JNIEnv* env, jclass,
     LOGI("dlopen ret = %p", (void*)handle);
 
     if (handle) {
-        uint64_t base_dl = find_lib_base(pid, "libdl.so");
-        uint64_t dlsym_addr = base_dl + 0x2900;
+        uint64_t dlsym_addr = find_dlsym_addr(pid);
 
         uint64_t name1 = write_string(pid, sp - 0x200, "cheat_init");
         uint64_t init_sym = ptrace_call(pid, dlsym_addr, handle, name1, 0);
