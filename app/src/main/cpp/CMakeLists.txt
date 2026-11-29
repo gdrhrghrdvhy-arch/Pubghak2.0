@@ -1,12 +1,6 @@
 cmake_minimum_required(VERSION 3.18.1)
 project(tiffany_loader)
 
-if(NOT DEFINED CMAKE_ANDROID_NDK)
-    set(CMAKE_ANDROID_NDK $ENV{ANDROID_NDK_HOME})
-endif()
-
-find_package(shadowhook REQUIRED CONFIG)
-
 add_library(injector SHARED injector.cpp jni_bridge.cpp)
 target_link_libraries(injector dl log)
 
@@ -19,4 +13,4 @@ add_library(cheat SHARED
         imgui/backends/imgui_impl_opengl3.cpp)
 
 target_include_directories(cheat PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(cheat shadowhook::shadowhook android EGL GLESv3 log)
+target_link_libraries(cheat android EGL GLESv3 log dl)
