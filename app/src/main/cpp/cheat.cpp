@@ -7,11 +7,11 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <sys/mman.h>
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_opengl3.h"
 #include "stb_image.h"
 #include "offsets.h"
-#include "shadowhook.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TiffanyCheat", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "TiffanyCheat", __VA_ARGS__)
@@ -25,7 +25,6 @@ static bool   g_init   = false;
 static GLuint g_bgTex  = 0;
 static int    g_sw = 0, g_sh = 0;
 static uint64_t g_ue4_base = 0;
-static void*  g_stub = nullptr;
 
 static EGLBoolean (*orig_swap)(EGLDisplay, EGLSurface) = nullptr;
 
@@ -208,6 +207,51 @@ static EGLBoolean hooked_swap(EGLDisplay d, EGLSurface s) {
     return orig_swap(d, s);
 }
 
+// ============================================================
+// Ручной inline hook (вместо ShadowHook)
+// ============================================================
+static void make_rwx(void* addr, size_t len) {
+    uintptr_t page = (uintptr_t)addr & ~0xFFFULL;
+    size_t size = ((uintptr_t)addr + len - page + 0xFFF) & ~0xFFFULL;
+    mprotect((void*)page, size, PROT_READ | PROT_WRITE | PROT_EXEC);
+}
+
+static bool hook_egl_swap() {
+    void* lib = dlopen("libEGL.so", RTLD_NOW);
+    if (!lib) { LOGE("libEGL not found"); return false; }
+    void* sym = dlsym(lib, "eglSwapBuffers");
+    if (!sym) { LOGE("eglSwapBuffers not found"); return false; }
+
+    uint8_t backup[16];
+    memcpy(backup, sym, 16);
+
+    uint8_t* tramp = (uint8_t*)mmap(nullptr, 64,
+            PROT_READ | PROT_WRITE | PROT_EXEC,
+            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (!tramp) { LOGE("mmap tramp failed"); return false; }
+
+    memcpy(tramp, backup, 16);
+    uint32_t insn_ldr_x16 = 0x58000050;   // LDR X16, #8
+    uint32_t insn_br_x16  = 0xD61F0200;   // BR  X16
+    uint64_t back_addr    = (uint64_t)sym + 16;
+    memcpy(tramp + 16, &insn_ldr_x16, 4);
+    memcpy(tramp + 20, &insn_br_x16, 4);
+    memcpy(tramp + 24, &back_addr, 8);
+
+    orig_swap = (decltype(orig_swap))tramp;
+
+    make_rwx(sym, 16);
+    uint8_t patch[16] = { 0x50, 0x00, 0x00, 0x58,
+                          0x00, 0x02, 0x1F, 0xD6 };
+    uint64_t hook_addr = (uint64_t)hooked_swap;
+    memcpy(patch + 8, &hook_addr, 8);
+    memcpy(sym, patch, 16);
+
+    __builtin___clear_cache((char*)sym, (char*)sym + 16);
+    LOGI("eglSwapBuffers hooked manually");
+    return true;
+}
+
 extern "C" void cheat_init(const char* ue4_name) {
     g_ue4_base = (uint64_t)dlopen(ue4_name, RTLD_NOW | RTLD_NOLOAD);
     if (!g_ue4_base) {
@@ -221,13 +265,5 @@ extern "C" void cheat_init(const char* ue4_name) {
         }
     }
     LOGI("cheat init, libUE4 base = %p", (void*)g_ue4_base);
-
-    shadowhook_init(SHADOWHOOK_MODE_SHARED, false);
-
-    void* sym = shadowhook_dlsym(SHADOWHOOK_DLOPEN_MODE_NORMAL, "libEGL.so", "eglSwapBuffers");
-    if (!sym) { LOGE("eglSwapBuffers not found"); return; }
-
-    g_stub = shadowhook_hook_sym_addr(sym, (void*)hooked_swap, (void**)&orig_swap);
-    if (g_stub) LOGI("eglSwapBuffers hooked");
-    else        LOGE("hook failed: %s", shadowhook_to_errmsg(shadowhook_get_errno()));
+    hook_egl_swap();
 }
