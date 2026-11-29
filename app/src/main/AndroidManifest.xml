@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission"
-        xmlns:tools="http://schemas.android.com/tools"/>
+        tools:ignore="QueryAllPackagesPermission"/>
 
     <queries>
         <package android:name="com.tencent.ig"/>
@@ -15,6 +15,9 @@
         <package android:name="com.vng.pubgmobile"/>
         <package android:name="com.pubg.imobile"/>
         <package android:name="com.tencent.tmgp.pubgmhd"/>
+
+        <package android:name="com.lulu.luluboxsuper"/>
+        <package android:name="com.Julu.luluboxsuper"/>
         <package android:name="com.lulu.super"/>
         <package android:name="com.lbe.parallel.intl"/>
         <package android:name="com.excelliance.dualaid"/>
