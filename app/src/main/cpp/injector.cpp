@@ -49,7 +49,9 @@ static uint64_t find_dlsym_addr(pid_t pid) {
     return base + 0x2900;
 }
 
+// ===== arch-specific call =====
 static uint64_t ptrace_call(pid_t pid, uint64_t func, uint64_t a0, uint64_t a1, uint64_t a2) {
+#if defined(__aarch64__)
     struct user_pt_regs regs, saved;
     struct iovec io = { &regs, sizeof(regs) };
     ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
@@ -71,6 +73,30 @@ static uint64_t ptrace_call(pid_t pid, uint64_t func, uint64_t a0, uint64_t a1, 
     struct iovec restore_io = { &saved, sizeof(saved) };
     ptrace(PTRACE_SETREGSET, pid, (void*)NT_PRSTATUS, &restore_io);
     return ret;
+#else
+    // arm32
+    struct pt_regs regs, saved;
+    struct iovec io = { &regs, sizeof(regs) };
+    ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
+    saved = regs;
+
+    regs.ARM_r0 = (unsigned long)a0;
+    regs.ARM_r1 = (unsigned long)a1;
+    regs.ARM_r2 = (unsigned long)a2;
+    regs.ARM_lr = 0;
+    regs.ARM_pc = (unsigned long)func;
+
+    ptrace(PTRACE_SETREGSET, pid, (void*)NT_PRSTATUS, &io);
+    ptrace(PTRACE_CONT, pid, NULL, NULL);
+    int status; waitpid(pid, &status, 0);
+
+    ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
+    uint64_t ret = regs.ARM_r0;
+
+    struct iovec restore_io = { &saved, sizeof(saved) };
+    ptrace(PTRACE_SETREGSET, pid, (void*)NT_PRSTATUS, &restore_io);
+    return ret;
+#endif
 }
 
 static uint64_t write_string(pid_t pid, uint64_t stack_top, const char* s) {
@@ -104,10 +130,19 @@ Java_com_tiffany_loader_Injector_nativeInject(JNIEnv* env, jclass,
         return JNI_FALSE;
     }
 
+    // получаем sp
+    uint64_t sp = 0;
+#if defined(__aarch64__)
     struct user_pt_regs regs;
     struct iovec io = { &regs, sizeof(regs) };
     ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
-    uint64_t sp = regs.sp;
+    sp = regs.sp;
+#else
+    struct pt_regs regs;
+    struct iovec io = { &regs, sizeof(regs) };
+    ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
+    sp = regs.ARM_sp;
+#endif
 
     uint64_t path_addr = write_string(pid, sp, path);
     uint64_t handle = ptrace_call(pid, dlopen_addr, path_addr, 0x2, 0);
