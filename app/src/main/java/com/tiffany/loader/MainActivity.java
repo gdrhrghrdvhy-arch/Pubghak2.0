@@ -32,6 +32,14 @@ public class MainActivity extends Activity {
         "com.tencent.tmgp.pubgmhd"
     };
 
+    private static final String[] LULU_PKGS = {
+        "com.lulu.luluboxsuper",
+        "com.Julu.luluboxsuper",
+        "com.lulu.super",
+        "com.lbe.parallel.intl",
+        "com.excelliance.dualaid"
+    };
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -54,6 +62,7 @@ public class MainActivity extends Activity {
             log("— status —");
             log("mode          : " + (rootMode ? "ROOT" : "VIRT"));
             log("game installed: " + (findGamePkg() != null ? findGamePkg() : "not found"));
+            log("lulubox       : " + findLuluPkg());
             log("menu_bg.png   : " + (AssetUtil.exists(this, "menu_bg.png") ? "FOUND" : "MISSING"));
             log("cheat lib     : " + new File(getApplicationInfo().nativeLibraryDir, "libcheat.so").exists());
             log("cheat hook    : " + (cheatAttached ? "ATTACHED" : "DETACHED"));
@@ -75,18 +84,17 @@ public class MainActivity extends Activity {
                     log("failed to open " + pkg);
                 }
             } else {
-                // VIRT: LuluBox сам должен открыть игру, наше приложение не может
-                // запустить её "внутри" LuluBox извне.
-                try {
-                    Intent i = getPackageManager().getLaunchIntentForPackage("com.lulu.super");
-                    if (i != null) {
-                        startActivity(i);
-                        log("opened LuluBox. inside, tap PUBG icon.");
-                    } else {
-                        log("LuluBox not installed. install LuluBox Super.");
-                    }
-                } catch (Exception e) {
-                    log("VIRT: open PUBG from inside LuluBox manually.");
+                String lp = findLuluPkg();
+                if (lp == null) {
+                    log("no LuluBox found. install LuluBox Super.");
+                    return;
+                }
+                Intent i = getPackageManager().getLaunchIntentForPackage(lp);
+                if (i != null) {
+                    startActivity(i);
+                    log("opened " + lp + ". now tap PUBG inside it.");
+                } else {
+                    log("failed to open LuluBox.");
                 }
             }
         });
@@ -100,7 +108,7 @@ public class MainActivity extends Activity {
 
             if (!rootMode) {
                 log("VIRT mode: game must be RUNNING INSIDE LuluBox.");
-                log("open LuluBox → tap PUBG → wait to lobby → come back and Attach.");
+                log("open LuluBox → tap PUBG → wait to lobby → come back → ATTACH.");
             }
 
             log("waiting for libUE4.so in " + pkg + "...");
@@ -134,7 +142,7 @@ public class MainActivity extends Activity {
             } else {
                 log("VIRT mode (LuluBox):");
                 log("  • PUBG AND Tiffany Loader must BOTH be inside LuluBox.");
-                log("  • open LuluBox → tap Tiffany Loader → tap OPEN GAME (it opens LuluBox again).");
+                log("  • open LuluBox → tap Tiffany Loader → tap OPEN GAME (opens LuluBox again).");
                 log("  • tap PUBG icon INSIDE LuluBox → wait for lobby.");
                 log("  • switch back to Tiffany Loader inside LuluBox → tap ATTACH.");
                 log("  • if game opens outside LuluBox — you tapped icon on HOME SCREEN. don't.");
@@ -163,6 +171,16 @@ public class MainActivity extends Activity {
 
     private String findGamePkg() {
         for (String p : GAME_PKGS) {
+            try {
+                getPackageManager().getPackageInfo(p, 0);
+                return p;
+            } catch (PackageManager.NameNotFoundException ignored) {}
+        }
+        return null;
+    }
+
+    private String findLuluPkg() {
+        for (String p : LULU_PKGS) {
             try {
                 getPackageManager().getPackageInfo(p, 0);
                 return p;
