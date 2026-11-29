@@ -26,10 +26,24 @@ public class VirtualCore {
 
     public void launch() {
         try {
-            Class<?> engine = Class.forName("io.virtualapp.VirtualEngine");
-            Object ve = engine.getMethod("get").invoke(null);
-            engine.getMethod("launch", String.class, int.class).invoke(ve, pkg, 0);
-            log("VirtualEngine.launch(" + pkg + ") → ok");
+            // 1) инициализация VirtualApp
+            com.lody.virtual.client.core.VirtualCore.get().startup(ctx);
+
+            // 2) установка APK внутрь песочницы
+            File apkFile = new File(ctx.getFilesDir(), "virtual/apks/" + pkg + ".apk");
+            if (!apkFile.exists()) {
+                log("install failed: " + apkFile + " not found");
+                return;
+            }
+            com.lody.virtual.client.core.InstallResult res =
+                    com.lody.virtual.client.core.VirtualCore.get()
+                            .installPackage(apkFile.getAbsolutePath(), 0);
+            log("install result: " + (res != null && res.isSuccess));
+
+            // 3) запуск игры
+            boolean launched = com.lody.virtual.client.ipc.VActivityManager.get()
+                    .launchApp(0, pkg);
+            log("VirtualEngine.launch(" + pkg + ") → " + (launched ? "ok" : "failed"));
         } catch (Throwable t) {
             log("VirtualEngine not connected: " + t.getMessage());
         }
