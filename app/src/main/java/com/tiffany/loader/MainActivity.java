@@ -1,6 +1,8 @@
 package com.tiffany.loader;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,10 +17,9 @@ import java.io.File;
 
 public class MainActivity extends Activity {
     private TextView logView;
-    private VirtualCore vcore;
-    private boolean gameRunning = false;
     private boolean cheatAttached = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private static final String GAME_PKG = "com.tencent.ig";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -31,63 +32,50 @@ public class MainActivity extends Activity {
         btnLog.setText("1 · LOG / CHECK");
         btnLog.setOnClickListener(v -> {
             log("— status —");
-            log("virtual engine : " + (vcore != null ? "OK" : "NOT INIT"));
-            log("base.apk       : " + (AssetUtil.exists(this, "base.apk") ? "FOUND" : "MISSING"));
+            log("game installed : " + isGameInstalled());
             log("menu_bg.png    : " + (AssetUtil.exists(this, "menu_bg.png") ? "FOUND" : "MISSING"));
-            log("cheat.so       : " + new File(getApplicationInfo().nativeLibraryDir, "libcheat.so").exists());
-            log("game process   : " + (gameRunning ? "RUNNING" : "STOPPED"));
+            log("cheat lib      : " + new File(getApplicationInfo().nativeLibraryDir, "libcheat.so").exists());
             log("cheat hook     : " + (cheatAttached ? "ATTACHED" : "DETACHED"));
             log("— end —\n");
         });
 
-        Button btnLaunch = new Button(this);
-        btnLaunch.setText("2 · LAUNCH GAME");
-        btnLaunch.setOnClickListener(v -> {
-            if (gameRunning) { log("game already running."); return; }
-            vcore = new VirtualCore(this);
-            vcore.setLogCallback(this::log);
-            vcore.setPackageName("com.tencent.ig");
-            vcore.installFromAssets("base.apk");
-            vcore.launch();
-            gameRunning = true;
-            log("PUBG launched. auto-attaching cheat...");
+        Button btnOpen = new Button(this);
+        btnOpen.setText("2 · OPEN GAME");
+        btnOpen.setOnClickListener(v -> {
+            if (!isGameInstalled()) {
+                log("PUBG not installed on device.");
+                return;
+            }
+            Intent i = getPackageManager().getLaunchIntentForPackage(GAME_PKG);
+            if (i != null) {
+                startActivity(i);
+                log("opening PUBG...");
+            } else {
+                log("failed to open PUBG.");
+            }
+        });
+
+        Button btnAttach = new Button(this);
+        btnAttach.setText("3 · ATTACH CHEAT");
+        btnAttach.setOnClickListener(v -> {
+            if (cheatAttached) { log("already attached."); return; }
+            log("waiting for libUE4.so in game process...");
 
             DisplayMetrics dm = getResources().getDisplayMetrics();
-            int sw = dm.widthPixels, sh = dm.heightPixels;
-
             String cheatPath = getApplicationInfo().nativeLibraryDir + "/libcheat.so";
-
             File bgFile = new File(getFilesDir(), "menu_bg.png");
             AssetUtil.copyAsset(this, "menu_bg.png", bgFile);
 
             new Thread(() -> {
                 boolean ok = Injector.waitAndInject(
-                        "com.tencent.ig",
+                        GAME_PKG,
                         "libUE4.so",
                         cheatPath,
                         bgFile.getAbsolutePath(),
-                        sw, sh);
+                        dm.widthPixels, dm.heightPixels);
                 ui.post(() -> {
                     cheatAttached = ok;
-                    log(ok ? "cheat auto-attached. menu active." : "auto-attach failed.");
-                });
-            }).start();
-        });
-
-        Button btnAttach = new Button(this);
-        btnAttach.setText("3 · ATTACH CHEAT (manual)");
-        btnAttach.setOnClickListener(v -> {
-            if (!gameRunning) { log("launch game first."); return; }
-            if (cheatAttached) { log("already attached."); return; }
-            new Thread(() -> {
-                boolean ok = Injector.waitAndInject(
-                        "com.tencent.ig", "libUE4.so",
-                        getApplicationInfo().nativeLibraryDir + "/libcheat.so",
-                        new File(getFilesDir(), "menu_bg.png").getAbsolutePath(),
-                        1080, 2400);
-                ui.post(() -> {
-                    cheatAttached = ok;
-                    log(ok ? "cheat attached." : "attach failed.");
+                    log(ok ? "cheat attached. menu active." : "attach failed — game not running or no root.");
                 });
             }).start();
         });
@@ -100,11 +88,20 @@ public class MainActivity extends Activity {
         scroll.addView(logView);
 
         root.addView(btnLog);
-        root.addView(btnLaunch);
+        root.addView(btnOpen);
         root.addView(btnAttach);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+    }
+
+    private boolean isGameInstalled() {
+        try {
+            getPackageManager().getPackageInfo(GAME_PKG, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private void log(String s) {
