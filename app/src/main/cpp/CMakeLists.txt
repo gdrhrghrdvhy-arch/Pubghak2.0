@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.18.1)
 project(tiffany_loader)
 
+if(NOT DEFINED CMAKE_ANDROID_NDK)
+    set(CMAKE_ANDROID_NDK $ENV{ANDROID_NDK_HOME})
+endif()
+
 find_package(shadowhook REQUIRED CONFIG)
 
 add_library(injector SHARED injector.cpp jni_bridge.cpp)
