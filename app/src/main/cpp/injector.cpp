@@ -56,7 +56,8 @@ static uint64_t ptrace_call(pid_t pid, uint64_t func, uint64_t a0, uint64_t a1, 
     ptrace(PTRACE_GETREGSET, pid, (void*)NT_PRSTATUS, &io);
     uint64_t ret = regs.regs[0];
 
-    ptrace(PTRACE_SETREGSET, pid, (void*)NT_PRSTATUS, &(struct iovec){ &saved, sizeof(saved) });
+    struct iovec restore_io = { &saved, sizeof(saved) };
+    ptrace(PTRACE_SETREGSET, pid, (void*)NT_PRSTATUS, &restore_io);
     return ret;
 }
 
