@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "tiffany-loader"
 include ':app'
-include ':VirtualApp'
