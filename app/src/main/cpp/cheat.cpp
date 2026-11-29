@@ -222,6 +222,8 @@ static bool hook_egl_swap() {
     void* sym = dlsym(lib, "eglSwapBuffers");
     if (!sym) { LOGE("eglSwapBuffers not found"); return false; }
 
+#if defined(__aarch64__)
+    // ===== ARM64 =====
     uint8_t backup[16];
     memcpy(backup, sym, 16);
 
@@ -246,10 +248,39 @@ static bool hook_egl_swap() {
     uint64_t hook_addr = (uint64_t)hooked_swap;
     memcpy(patch + 8, &hook_addr, 8);
     memcpy(sym, patch, 16);
-
     __builtin___clear_cache((char*)sym, (char*)sym + 16);
-    LOGI("eglSwapBuffers hooked manually");
+    LOGI("eglSwapBuffers hooked (arm64)");
     return true;
+
+#else
+    // ===== ARM32 =====
+    uint8_t backup[8];
+    memcpy(backup, sym, 8);
+
+    uint8_t* tramp = (uint8_t*)mmap(nullptr, 32,
+            PROT_READ | PROT_WRITE | PROT_EXEC,
+            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (!tramp) { LOGE("mmap tramp failed"); return false; }
+
+    memcpy(tramp, backup, 8);
+    uint32_t insn_ldr_pc = 0xE51FF004;
+    uint32_t back_addr   = (uint32_t)sym + 8;
+    memcpy(tramp + 8, &insn_ldr_pc, 4);
+    memcpy(tramp + 12, &back_addr, 4);
+
+    orig_swap = (decltype(orig_swap))tramp;
+
+    make_rwx(sym, 8);
+    uint8_t patch[8];
+    uint32_t insn_patch = 0xE51FF004;
+    uint32_t hook_addr  = (uint32_t)hooked_swap;
+    memcpy(patch, &insn_patch, 4);
+    memcpy(patch + 4, &hook_addr, 4);
+    memcpy(sym, patch, 8);
+    __builtin___clear_cache((char*)sym, (char*)sym + 8);
+    LOGI("eglSwapBuffers hooked (arm32)");
+    return true;
+#endif
 }
 
 extern "C" void cheat_init(const char* ue4_name) {
