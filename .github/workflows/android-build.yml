@@ -36,8 +36,7 @@ jobs:
         run: |
           mkdir -p app/src/main/cpp/imgui/backends
           git clone --depth 1 https://github.com/ocornut/imgui.git /tmp/imgui
-          cp /tmp/imgui/imgui.cpp /tmp/imgui/imgui_draw.cpp /tmp/imgui/imgui_tables.cpp /tmp/imgui/imgui_widgets.cpp app/src/main/cpp/imgui/
-          cp /tmp/imgui/imgui.h /tmp/imgui/imconfig.h /tmp/imgui/imgui_internal.h app/src/main/cpp/imgui/
+          cp /tmp/imgui/*.cpp /tmp/imgui/*.h app/src/main/cpp/imgui/
           cp /tmp/imgui/backends/imgui_impl_opengl3.cpp /tmp/imgui/backends/imgui_impl_opengl3.h /tmp/imgui/backends/imgui_impl_opengl3_loader.h app/src/main/cpp/imgui/backends/
           curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o app/src/main/cpp/stb_image.h
 
@@ -46,8 +45,10 @@ jobs:
           set +e
           gradle assembleDebug --no-daemon --stacktrace > build.log 2>&1
           EXIT=$?
+          echo "=== WHAT WENT WRONG ==="
           grep -n -A 25 "What went wrong" build.log || true
           grep -n -A 10 "FAILURE:" build.log || true
+          echo "=== TAIL ==="
           tail -n 40 build.log
           exit $EXIT
 
