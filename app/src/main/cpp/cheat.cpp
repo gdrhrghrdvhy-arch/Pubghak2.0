@@ -10,7 +10,10 @@
 #include <sys/mman.h>
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_opengl3.h"
+
+#define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+
 #include "offsets.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TiffanyCheat", __VA_ARGS__)
@@ -207,9 +210,6 @@ static EGLBoolean hooked_swap(EGLDisplay d, EGLSurface s) {
     return orig_swap(d, s);
 }
 
-// ============================================================
-// Ручной inline hook (вместо ShadowHook)
-// ============================================================
 static void make_rwx(void* addr, size_t len) {
     uintptr_t page = (uintptr_t)addr & ~0xFFFULL;
     size_t size = ((uintptr_t)addr + len - page + 0xFFF) & ~0xFFFULL;
@@ -231,8 +231,8 @@ static bool hook_egl_swap() {
     if (!tramp) { LOGE("mmap tramp failed"); return false; }
 
     memcpy(tramp, backup, 16);
-    uint32_t insn_ldr_x16 = 0x58000050;   // LDR X16, #8
-    uint32_t insn_br_x16  = 0xD61F0200;   // BR  X16
+    uint32_t insn_ldr_x16 = 0x58000050;
+    uint32_t insn_br_x16  = 0xD61F0200;
     uint64_t back_addr    = (uint64_t)sym + 16;
     memcpy(tramp + 16, &insn_ldr_x16, 4);
     memcpy(tramp + 20, &insn_br_x16, 4);
