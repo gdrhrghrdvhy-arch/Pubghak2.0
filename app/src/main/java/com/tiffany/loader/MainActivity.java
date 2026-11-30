@@ -51,19 +51,19 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button checkBtn = new Button(this);
-        checkBtn.setText("CHECK");
+        checkBtn.setText("1. CHECK ENV");
         checkBtn.setOnClickListener(v -> checkEnvironment());
         root.addView(checkBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button launchBtn = new Button(this);
-        launchBtn.setText("LAUNCH GAME");
+        launchBtn.setText("2. LAUNCH GAME");
         launchBtn.setOnClickListener(v -> launchGame());
         root.addView(launchBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button attachBtn = new Button(this);
-        attachBtn.setText("ATTACH CHEAT");
+        attachBtn.setText("3. ATTACH CHEAT");
         attachBtn.setOnClickListener(v -> attachCheat());
         root.addView(attachBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -72,20 +72,20 @@ public class MainActivity extends Activity {
     }
 
     private void checkEnvironment() {
-        String env;
-        if (isPackageInstalled(this, "com.vphonegaga.titan")
-                || isPackageInstalled(this, "com.vphonegaga.titan64")
-                || isPackageInstalled(this, "com.vphonegaga.titan.mg")) {
-            env = "VPhoneGaga";
-        } else if (isPackageInstalled(this, "com.lody.virtual")
-                || isPackageInstalled(this, "com.lbe.parallel")) {
-            env = "LuluBox";
-        } else {
-            env = "System (no virtual)";
+        String env = "Unknown / System";
+        if (isPackageInstalled(this, "com.vphonegaga.titan") || isPackageInstalled(this, "com.vphonegaga.titan64")) {
+            env = "VPhoneGaga / 51 VM";
+        } else if (isPackageInstalled(this, "com.f1player")) {
+            env = "F1 VM";
+        } else if (isPackageInstalled(this, "com.x8.sandbox")) {
+            env = "X8 Sandbox";
+        } else if (isPackageInstalled(this, "com.lody.virtual") || isPackageInstalled(this, "com.lbe.parallel")) {
+            env = "LuluBox / Parallel";
         }
+        
         final String e = env;
         uiHandler.post(() -> statusView.setText(
-                "Env: " + e + "\nRoot: " + (isRooted() ? "yes" : "no")));
+                "Environment: " + e + "\nRoot: " + (isRooted() ? "YES" : "NO")));
     }
 
     private void launchGame() {
@@ -105,31 +105,30 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 File cheatLib = new File(getFilesDir(), "libcheat.so");
-                if (!cheatLib.exists()) copyAsset("libcheat.so", cheatLib);
-
-                File menuImg = new File(getFilesDir(), "menu_bg.png");
-                if (!menuImg.exists()) copyAsset("menu_bg.png", menuImg);
+                if (!cheatLib.exists()) {
+                    copyAsset("libcheat.so", cheatLib);
+                }
 
                 int sw = getResources().getDisplayMetrics().widthPixels;
                 int sh = getResources().getDisplayMetrics().heightPixels;
 
-                uiHandler.post(() -> statusView.append("\nwaiting for libUE4.so..."));
+                uiHandler.post(() -> statusView.append("\n\nWaiting for game (libUE4.so)..."));
 
                 for (String pkg : GAME_PACKAGES) {
-                    uiHandler.post(() -> statusView.append("\ntrying " + pkg));
+                    uiHandler.post(() -> statusView.append("\nTrying " + pkg + "..."));
                     boolean ok = Injector.waitAndInject(
                             pkg, "libUE4.so",
                             cheatLib.getAbsolutePath(),
-                            menuImg.getAbsolutePath(),
+                            "", // bgPath больше не нужен
                             sw, sh);
                     if (ok) {
-                        uiHandler.post(() -> statusView.append("\ninjected into " + pkg));
+                        uiHandler.post(() -> statusView.append("\nSUCCESS! Injected into " + pkg));
                         return;
                     }
                 }
-                uiHandler.post(() -> statusView.append("\nno game process found"));
+                uiHandler.post(() -> statusView.append("\n\nFailed: Game process not found."));
             } catch (Exception ex) {
-                uiHandler.post(() -> statusView.append("\nattach failed: " + ex.getMessage()));
+                uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
             }
         }).start();
     }
@@ -161,4 +160,4 @@ public class MainActivity extends Activity {
     private void toast(String msg) {
         uiHandler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show());
     }
-            }
+}
