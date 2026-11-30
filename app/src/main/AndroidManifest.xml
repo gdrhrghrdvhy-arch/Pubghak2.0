@@ -1,33 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="16dp">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.tiffany.loader">
 
-    <TextView
-        android:id="@+id/status"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:text="initializing..."
-        android:textIsSelectable="true" />
+    <application
+        android:allowBackup="true"
+        android:label="Tiffany Loader"
+        android:theme="@style/Theme.AppCompat">
 
-    <Button
-        android:id="@+id/btn_check"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="CHECK" />
-
-    <Button
-        android:id="@+id/btn_launch"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="LAUNCH GAME" />
-
-    <Button
-        android:id="@+id/btn_attach"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="ATTACH CHEAT" />
-</LinearLayout>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
