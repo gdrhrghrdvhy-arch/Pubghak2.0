@@ -2,7 +2,6 @@ package com.tiffany.loader;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.util.Collections;
 import java.util.List;
 
 public class Injector {
@@ -22,7 +21,12 @@ public class Injector {
             int pid = findPidByRoot(packages, targetLib);
             if (pid > 0) {
                 log(cb, "Found PID " + pid + ". Injecting...");
-                boolean ok = nativeInject(pid, cheatLib, bgPath, sw, sh);
+                boolean ok = false;
+                try {
+                    ok = nativeInject(pid, cheatLib, bgPath, sw, sh);
+                } catch (Throwable t) {
+                    err(cb, "Native error: " + t.getMessage());
+                }
                 if (ok) log(cb, "Injected into PID " + pid);
                 else    err(cb, "nativeInject failed (PID " + pid + ")");
                 return ok;
@@ -35,22 +39,30 @@ public class Injector {
 
     private static int findPidByRoot(List<String> packages, String libName) {
         try {
-            // Получаем список процессов через root
-            Process p = Runtime.getRuntime().exec("su -c ps -A");
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", "ps");
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            
             BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String line;
             int pid = -1;
-            String foundPkg = "";
-
+            
             while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty() || line.startsWith("USER") || line.contains("PID")) continue;
+                
                 for (String pkg : packages) {
                     if (line.contains(pkg)) {
                         String[] parts = line.trim().split("\\s+");
-                        if (parts.length > 1) {
-                            pid = Integer.parseInt(parts[1]);
-                            foundPkg = pkg;
-                            break;
+                        for (String part : parts) {
+                            try {
+                                int possiblePid = Integer.parseInt(part);
+                                if (possiblePid > 100) { // PID обычно больше 100
+                                    pid = possiblePid;
+                                    break;
+                                }
+                            } catch (NumberFormatException ignored) {}
                         }
+                        break;
                     }
                 }
                 if (pid > 0) break;
@@ -58,18 +70,22 @@ public class Injector {
             br.close();
 
             if (pid > 0) {
-                // Проверяем, загружен ли libUE4.so в этот процесс
-                Process p2 = Runtime.getRuntime().exec("su -c cat /proc/" + pid + "/maps");
-                BufferedReader br2 = new BufferedReader(new InputStreamReader(p2.getInputStream()));
-                while ((line = br2.readLine()) != null) {
+                ProcessBuilder pbMaps = new ProcessBuilder("su", "-c", "cat /proc/" + pid + "/maps");
+                pbMaps.redirectErrorStream(true);
+                Process pMaps = pbMaps.start();
+                BufferedReader brMaps = new BufferedReader(new InputStreamReader(pMaps.getInputStream()));
+                
+                while ((line = brMaps.readLine()) != null) {
                     if (line.contains(libName)) {
-                        br2.close();
+                        brMaps.close();
                         return pid;
                     }
                 }
-                br2.close();
+                brMaps.close();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            // Игнорируем ошибки поиска
+        }
         return -1;
     }
 
