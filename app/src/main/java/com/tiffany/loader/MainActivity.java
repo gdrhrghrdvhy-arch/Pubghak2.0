@@ -13,8 +13,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
 
@@ -72,15 +72,15 @@ public class MainActivity extends Activity {
     }
 
     private void checkEnvironment() {
-        String env = "Unknown / System";
+        // В виртуалках проверка пакетов часто не работает, поэтому просто пишем, что мы в песочнице
+        String env = "Sandbox / VM";
+        
         if (isPackageInstalled(this, "com.vphonegaga.titan") || isPackageInstalled(this, "com.vphonegaga.titan64")) {
             env = "VPhoneGaga / 51 VM";
         } else if (isPackageInstalled(this, "com.f1player")) {
             env = "F1 VM";
         } else if (isPackageInstalled(this, "com.x8.sandbox")) {
             env = "X8 Sandbox";
-        } else if (isPackageInstalled(this, "com.lody.virtual") || isPackageInstalled(this, "com.lbe.parallel")) {
-            env = "LuluBox / Parallel";
         }
         
         final String e = env;
@@ -104,9 +104,26 @@ public class MainActivity extends Activity {
     private void attachCheat() {
         new Thread(() -> {
             try {
+                // ИСПРАВЛЕНИЕ: Берем libcheat.so из папки скомпилированных библиотек APK, а не из assets
+                File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
+                File cheatLibSrc = new File(nativeLibDir, "libcheat.so");
                 File cheatLib = new File(getFilesDir(), "libcheat.so");
-                if (!cheatLib.exists()) {
-                    copyAsset("libcheat.so", cheatLib);
+
+                if (!cheatLibSrc.exists()) {
+                    uiHandler.post(() -> statusView.append("\n\nERROR: libcheat.so not found in APK!"));
+                    return;
+                }
+
+                // Копируем библиотеку в папку с правами на чтение, чтобы игра могла ее подгрузить
+                if (!cheatLib.exists() || cheatLib.length() != cheatLibSrc.length()) {
+                    try (FileInputStream in = new FileInputStream(cheatLibSrc);
+                         FileOutputStream out = new FileOutputStream(cheatLib)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    // Даем права на чтение всем процессам (важно для виртуалки)
+                    cheatLib.setReadable(true, false);
                 }
 
                 int sw = getResources().getDisplayMetrics().widthPixels;
@@ -119,27 +136,18 @@ public class MainActivity extends Activity {
                     boolean ok = Injector.waitAndInject(
                             pkg, "libUE4.so",
                             cheatLib.getAbsolutePath(),
-                            "", // bgPath больше не нужен
+                            "", 
                             sw, sh);
                     if (ok) {
                         uiHandler.post(() -> statusView.append("\nSUCCESS! Injected into " + pkg));
                         return;
                     }
                 }
-                uiHandler.post(() -> statusView.append("\n\nFailed: Game process not found."));
+                uiHandler.post(() -> statusView.append("\n\nFailed: Game process not found or injection error."));
             } catch (Exception ex) {
                 uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
             }
         }).start();
-    }
-
-    private void copyAsset(String name, File dst) throws Exception {
-        try (InputStream in = getAssets().open(name);
-             FileOutputStream out = new FileOutputStream(dst)) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        }
     }
 
     private static boolean isPackageInstalled(Context ctx, String pkg) {
