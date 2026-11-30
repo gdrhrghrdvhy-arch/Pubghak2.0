@@ -1,9 +1,7 @@
 package com.tiffany.loader;
 
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,9 +10,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.util.Arrays;
 import java.util.List;
 
@@ -72,8 +72,25 @@ public class MainActivity extends Activity {
     }
 
     private void checkEnvironment() {
-        uiHandler.post(() -> statusView.setText(
-                "Environment: Virtual Machine\nRoot: " + (isRooted() ? "YES" : "NO")));
+        uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nChecking Root..."));
+        
+        new Thread(() -> {
+            try {
+                // Принудительно вызываем su, чтобы виртуалка показала окно запроса
+                Process p = Runtime.getRuntime().exec("su -c id");
+                BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                String line = br.readLine();
+                br.close();
+                
+                if (line != null && line.contains("uid=0")) {
+                    uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: YES"));
+                } else {
+                    uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: NO (Access denied)"));
+                }
+            } catch (Exception e) {
+                uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: NO (Error)"));
+            }
+        }).start();
     }
 
     private void launchGame() {
@@ -108,7 +125,7 @@ public class MainActivity extends Activity {
                         int n;
                         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     }
-                    // Даем права на чтение всем процессам внутри виртуалки
+                    // Даем права на чтение всем процессам
                     Runtime.getRuntime().exec("su -c chmod 777 " + cheatLib.getAbsolutePath()).waitFor();
                 }
 
@@ -134,12 +151,6 @@ public class MainActivity extends Activity {
                 uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
             }
         }).start();
-    }
-
-    private static boolean isRooted() {
-        String[] paths = {"/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su"};
-        for (String p : paths) if (new File(p).exists()) return true;
-        return false;
     }
 
     private void toast(String msg) {
