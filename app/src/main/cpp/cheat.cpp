@@ -10,6 +10,10 @@
 #include <vector>
 #include <string>
 
+#include <GLES3/gl3.h>
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "offsets.h"
@@ -36,6 +40,29 @@ float long_arm_value = 3000.0f;
 
 struct Vec3 { float x, y, z; };
 struct Vec2 { float x, y; };
+
+// --- Текстура фона ---
+GLuint menu_bg_texture = 0;
+int menu_bg_w = 0, menu_bg_h = 0;
+
+void LoadBgTexture(const char* path) {
+    unsigned char* data = stbi_load(path, &menu_bg_w, &menu_bg_h, NULL, 4);
+    if (!data) {
+        LOGI("Failed to load bg image: %s", path);
+        return;
+    }
+    
+    glGenTextures(1, &menu_bg_texture);
+    glBindTexture(GL_TEXTURE_2D, menu_bg_texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, menu_bg_w, menu_bg_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+    
+    stbi_image_free(data);
+    LOGI("Bg texture loaded: %dx%d", menu_bg_w, menu_bg_h);
+}
 
 // --- Чтение памяти ---
 template <typename T>
@@ -86,22 +113,23 @@ bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
 // --- Стиль NEKO HACK ---
 void ApplyNekoStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.15f, 0.05f, 1.0f);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f); // Прозрачный фон
     style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_TabHovered] = ImVec4(0.0f, 0.7f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 0.8f);
+    style.Colors[ImGuiCol_TabHovered] = ImVec4(0.0f, 0.7f, 0.0f, 0.9f);
     style.Colors[ImGuiCol_TabActive] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_CheckMark] = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.0f, 0.2f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.0f, 0.2f, 0.0f, 0.8f);
+    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.0f, 0.3f, 0.0f, 0.9f);
     style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_Button] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Button] = ImVec4(0.0f, 0.4f, 0.0f, 0.8f);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.0f, 0.6f, 0.0f, 0.9f);
     style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_Header] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Header] = ImVec4(0.0f, 0.4f, 0.0f, 0.8f);
+    style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.0f, 0.6f, 0.0f, 0.9f);
     style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Text] = ImVec4(1.0f, 1.0f, 1.0f, 1.0f); // Белый текст
     style.WindowRounding = 5.0f;
     style.FrameRounding = 3.0f;
     style.TabRounding = 3.0f;
@@ -112,8 +140,26 @@ void RenderMenu() {
     if (showMenu) {
         ApplyNekoStyle();
         ImGui::SetNextWindowSize(ImVec2(500, 350), ImGuiCond_FirstUseEver);
+        
         ImGui::Begin("NEKO HACK", &showMenu, ImGuiWindowFlags_NoCollapse);
         
+        // Рисуем картинку на фоне клиентской области
+        if (menu_bg_texture != 0) {
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            ImVec2 size = ImGui::GetContentRegionAvail();
+            
+            ImGui::GetWindowDrawList()->AddImage(
+                (void*)(intptr_t)menu_bg_texture,
+                p, ImVec2(p.x + size.x, p.y + size.y)
+            );
+            
+            // Затемнение, чтобы текст и чекбоксы читались
+            ImGui::GetWindowDrawList()->AddRectFilled(
+                p, ImVec2(p.x + size.x, p.y + size.y),
+                IM_COL32(0, 0, 0, 140)
+            );
+        }
+
         if (ImGui::BeginTabBar("Tabs")) {
             if (ImGui::BeginTabItem("ESP")) {
                 ImGui::Columns(2, "esp_cols", false);
@@ -209,7 +255,6 @@ void CheatLoop() {
         if (!localRoot) continue;
         Vec3 localPos = read_mem<Vec3>(localRoot + OFF::RelativeLocation);
 
-        // ViewMatrix
         uintptr_t playerCamera = read_mem<uintptr_t>(playerController + OFF::PlayerCamera);
         if (!playerCamera) continue;
         uintptr_t cameraCache = playerCamera + OFF::CameraCache;
@@ -218,7 +263,6 @@ void CheatLoop() {
 
         int screenW = 1920, screenH = 1080;
 
-        // ESP
         if (esp_players || esp_items) {
             ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
@@ -255,7 +299,6 @@ void CheatLoop() {
             }
         }
 
-        // Speed Crouch
         if (speed_crouch && localPawn) {
             uintptr_t movement = read_mem<uintptr_t>(localPawn + OFF::CharacterMovement);
             if (movement) {
@@ -263,7 +306,6 @@ void CheatLoop() {
             }
         }
 
-        // Long Arm
         if (long_arm && localPawn) {
             write_mem<float>(localPawn + OFF::InteractDist, long_arm_value);
         }
@@ -275,8 +317,11 @@ void CheatLoop() {
 // --- Точка входа JNI ---
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
-    LOGI("Cheat started");
+    LOGI("NEKO HACK started");
     
+    // Загружаем картинку из папки лоадера
+    LoadBgTexture("/data/data/com.tiffany.loader/files/menu_bg.png");
+
     // Инициализация ImGui (оставь свою)
     // ImGui::CreateContext();
     // ImGui_ImplOpenGL3_Init("#version 300 es");
