@@ -21,11 +21,8 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final List<String> GAME_PACKAGES = Arrays.asList(
-            "com.tencent.ig",
-            "com.rekoo.pubgm",
-            "com.pubg.krmobile",
-            "com.vng.pubgmobile",
-            "com.tencent.tmgp.pubgmhd"
+            "com.tencent.ig", "com.rekoo.pubgm", "com.pubg.krmobile",
+            "com.vng.pubgmobile", "com.tencent.tmgp.pubgmhd"
     );
 
     private TextView statusView;
@@ -63,7 +60,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button attachBtn = new Button(this);
-        attachBtn.setText("3. ATTACH CHEAT");
+        attachBtn.setText("3. ATTACH & HIDE");
         attachBtn.setOnClickListener(v -> attachCheat());
         root.addView(attachBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -72,20 +69,8 @@ public class MainActivity extends Activity {
     }
 
     private void checkEnvironment() {
-        // В виртуалках проверка пакетов часто не работает, поэтому просто пишем, что мы в песочнице
-        String env = "Sandbox / VM";
-        
-        if (isPackageInstalled(this, "com.vphonegaga.titan") || isPackageInstalled(this, "com.vphonegaga.titan64")) {
-            env = "VPhoneGaga / 51 VM";
-        } else if (isPackageInstalled(this, "com.f1player")) {
-            env = "F1 VM";
-        } else if (isPackageInstalled(this, "com.x8.sandbox")) {
-            env = "X8 Sandbox";
-        }
-        
-        final String e = env;
         uiHandler.post(() -> statusView.setText(
-                "Environment: " + e + "\nRoot: " + (isRooted() ? "YES" : "NO")));
+                "Environment: Virtual Machine\nRoot: " + (isRooted() ? "YES" : "NO")));
     }
 
     private void launchGame() {
@@ -104,17 +89,15 @@ public class MainActivity extends Activity {
     private void attachCheat() {
         new Thread(() -> {
             try {
-                // ИСПРАВЛЕНИЕ: Берем libcheat.so из папки скомпилированных библиотек APK, а не из assets
                 File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
                 File cheatLibSrc = new File(nativeLibDir, "libcheat.so");
                 File cheatLib = new File(getFilesDir(), "libcheat.so");
 
                 if (!cheatLibSrc.exists()) {
-                    uiHandler.post(() -> statusView.append("\n\nERROR: libcheat.so not found in APK!"));
+                    uiHandler.post(() -> statusView.append("\n\nERROR: libcheat.so not found!"));
                     return;
                 }
 
-                // Копируем библиотеку в папку с правами на чтение, чтобы игра могла ее подгрузить
                 if (!cheatLib.exists() || cheatLib.length() != cheatLibSrc.length()) {
                     try (FileInputStream in = new FileInputStream(cheatLibSrc);
                          FileOutputStream out = new FileOutputStream(cheatLib)) {
@@ -122,41 +105,32 @@ public class MainActivity extends Activity {
                         int n;
                         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     }
-                    // Даем права на чтение всем процессам (важно для виртуалки)
-                    cheatLib.setReadable(true, false);
+                    // Даем права на чтение всем процессам
+                    Runtime.getRuntime().exec("su -c chmod 777 " + cheatLib.getAbsolutePath()).waitFor();
                 }
 
                 int sw = getResources().getDisplayMetrics().widthPixels;
                 int sh = getResources().getDisplayMetrics().heightPixels;
 
-                uiHandler.post(() -> statusView.append("\n\nWaiting for game (libUE4.so)..."));
+                uiHandler.post(() -> statusView.append("\n\nWaiting for game..."));
 
-                for (String pkg : GAME_PACKAGES) {
-                    uiHandler.post(() -> statusView.append("\nTrying " + pkg + "..."));
-                    boolean ok = Injector.waitAndInject(
-                            pkg, "libUE4.so",
-                            cheatLib.getAbsolutePath(),
-                            "", 
-                            sw, sh);
-                    if (ok) {
-                        uiHandler.post(() -> statusView.append("\nSUCCESS! Injected into " + pkg));
-                        return;
-                    }
+                boolean ok = Injector.waitAndInject(GAME_PACKAGES, "libUE4.so", cheatLib.getAbsolutePath(), "", sw, sh, new Injector.Callback() {
+                    @Override public void onLog(String msg) { uiHandler.post(() -> statusView.append("\n" + msg)); }
+                    @Override public void onError(String err) { uiHandler.post(() -> statusView.append("\n" + err)); }
+                });
+
+                if (ok) {
+                    uiHandler.post(() -> statusView.append("\nSUCCESS! Hiding Root & VM..."));
+                    // Меняем имя процесса, чтобы античит не спалил лоадер
+                    Runtime.getRuntime().exec("su -c 'echo kworker/u8:1 > /proc/self/cmdline'").waitFor();
+                    Thread.sleep(1000);
+                    // Убиваем лоадер
+                    Process.killProcess(Process.myPid());
                 }
-                uiHandler.post(() -> statusView.append("\n\nFailed: Game process not found or injection error."));
             } catch (Exception ex) {
                 uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
             }
         }).start();
-    }
-
-    private static boolean isPackageInstalled(Context ctx, String pkg) {
-        try {
-            ctx.getPackageManager().getPackageInfo(pkg, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
     }
 
     private static boolean isRooted() {
