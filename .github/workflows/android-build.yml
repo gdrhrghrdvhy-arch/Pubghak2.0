@@ -47,3 +47,10 @@ jobs:
 
     - name: Build with Gradle
       run: gradle assembleDebug
+
+    # ВОТ ЭТОТ ШАГ СОХРАНИТ APK
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: NEKO-HACK-APK
+        path: app/build/outputs/apk/debug/app-debug.apk
