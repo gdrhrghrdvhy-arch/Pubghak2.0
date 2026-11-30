@@ -107,8 +107,8 @@ public class MainActivity extends Activity {
                 File cheatLib = new File(getFilesDir(), "libcheat.so");
                 if (!cheatLib.exists()) copyAsset("libcheat.so", cheatLib);
 
-                File menuImg = new File(getFilesDir(), "menu.png");
-                if (!menuImg.exists()) copyAsset("menu.png", menuImg);
+                File menuImg = new File(getFilesDir(), "menu_bg.png");
+                if (!menuImg.exists()) copyAsset("menu_bg.png", menuImg);
 
                 int sw = getResources().getDisplayMetrics().widthPixels;
                 int sh = getResources().getDisplayMetrics().heightPixels;
@@ -161,4 +161,4 @@ public class MainActivity extends Activity {
     private void toast(String msg) {
         uiHandler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show());
     }
-}
+            }
