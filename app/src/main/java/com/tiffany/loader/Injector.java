@@ -1,8 +1,7 @@
 package com.tiffany.loader;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
+import java.io.InputStreamReader;
 import java.util.Collections;
 import java.util.List;
 
@@ -17,15 +16,10 @@ public class Injector {
     private static native boolean nativeInject(int pid, String soPath,
                                                String bgPath, int sw, int sh);
 
-    public static boolean waitAndInject(String pkg, String targetLib, String cheatLib,
-                                        String bgPath, int sw, int sh) {
-        return waitAndInject(Collections.singletonList(pkg), targetLib, cheatLib, bgPath, sw, sh, null);
-    }
-
     public static boolean waitAndInject(List<String> packages, String targetLib, String cheatLib,
                                         String bgPath, int sw, int sh, Callback cb) {
         for (int i = 0; i < 360; i++) { // ~180 секунд
-            int pid = findPidByMaps(packages, targetLib);
+            int pid = findPidByRoot(packages, targetLib);
             if (pid > 0) {
                 log(cb, "Found PID " + pid + ". Injecting...");
                 boolean ok = nativeInject(pid, cheatLib, bgPath, sw, sh);
@@ -39,71 +33,44 @@ public class Injector {
         return false;
     }
 
-    private static int findPidByMaps(List<String> packages, String libName) {
-        File[] procs = new File("/proc").listFiles();
-        if (procs == null) return -1;
-
-        for (File p : procs) {
-            if (!p.getName().matches("\\d+")) continue;
-            String cmd = readCmdline(p);
-            if (cmd == null || cmd.isEmpty()) continue;
-            if (!matchesAnyPackage(cmd, packages)) continue;
-            if (mapsHasLib(p, libName)) return Integer.parseInt(p.getName());
-        }
-
-        for (File p : procs) {
-            if (!p.getName().matches("\\d+")) continue;
-            if (!mapsHasLib(p, libName)) continue;
-            String cmd = readCmdline(p);
-            if (cmd != null && matchesAnyPackage(cmd, packages)) {
-                return Integer.parseInt(p.getName());
-            }
-        }
-        return -1;
-    }
-
-    private static boolean matchesAnyPackage(String cmd, List<String> packages) {
-        for (String pkg : packages) {
-            if (cmd.equals(pkg) || cmd.startsWith(pkg + ":") || cmd.contains(pkg)) return true;
-        }
-        return false;
-    }
-
-    private static String readCmdline(File procDir) {
-        try (BufferedReader r = new BufferedReader(new FileReader(new File(procDir, "cmdline")))) {
-            String c = r.readLine();
-            return c != null ? c.replace('\0', ' ').trim() : null;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static boolean mapsHasLib(File procDir, String libName) {
-        try (BufferedReader r = new BufferedReader(new FileReader(new File(procDir, "maps")))) {
+    private static int findPidByRoot(List<String> packages, String libName) {
+        try {
+            // Получаем список процессов через root
+            Process p = Runtime.getRuntime().exec("su -c ps -A");
+            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String line;
-            while ((line = r.readLine()) != null) {
-                if (line.contains(libName)) return true;
+            int pid = -1;
+            String foundPkg = "";
+
+            while ((line = br.readLine()) != null) {
+                for (String pkg : packages) {
+                    if (line.contains(pkg)) {
+                        String[] parts = line.trim().split("\\s+");
+                        if (parts.length > 1) {
+                            pid = Integer.parseInt(parts[1]);
+                            foundPkg = pkg;
+                            break;
+                        }
+                    }
+                }
+                if (pid > 0) break;
+            }
+            br.close();
+
+            if (pid > 0) {
+                // Проверяем, загружен ли libUE4.so в этот процесс
+                Process p2 = Runtime.getRuntime().exec("su -c cat /proc/" + pid + "/maps");
+                BufferedReader br2 = new BufferedReader(new InputStreamReader(p2.getInputStream()));
+                while ((line = br2.readLine()) != null) {
+                    if (line.contains(libName)) {
+                        br2.close();
+                        return pid;
+                    }
+                }
+                br2.close();
             }
         } catch (Exception ignored) {}
-        return false;
-    }
-
-    public static String diagnose(List<String> packages) {
-        StringBuilder sb = new StringBuilder();
-        File[] procs = new File("/proc").listFiles();
-        if (procs == null) return "no access to /proc\n";
-
-        for (File p : procs) {
-            if (!p.getName().matches("\\d+")) continue;
-            String cmd = readCmdline(p);
-            if (cmd == null || cmd.isEmpty()) continue;
-
-            if (matchesAnyPackage(cmd, packages) || cmd.contains("vphone") || cmd.contains("titan") || cmd.contains("f1player")) {
-                sb.append("PID ").append(p.getName()).append(": ").append(cmd);
-                sb.append(mapsHasLib(p, "libUE4.so") ? "  [libUE4 OK]" : "  [no libUE4]").append("\n");
-            }
-        }
-        return sb.toString();
+        return -1;
     }
 
     private static void log(Callback cb, String msg) { if (cb != null) cb.onLog(msg); }
