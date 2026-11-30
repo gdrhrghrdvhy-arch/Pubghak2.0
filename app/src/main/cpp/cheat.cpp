@@ -83,8 +83,8 @@ bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
     return screen.x >= 0 && screen.x <= screenW && screen.y >= 0 && screen.y <= screenH;
 }
 
-// --- Стиль JARVIS ---
-void ApplyJarvisStyle() {
+// --- Стиль NEKO HACK ---
+void ApplyNekoStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
     style.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.15f, 0.05f, 1.0f);
     style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
@@ -110,9 +110,9 @@ void ApplyJarvisStyle() {
 // --- Меню ---
 void RenderMenu() {
     if (showMenu) {
-        ApplyJarvisStyle();
+        ApplyNekoStyle();
         ImGui::SetNextWindowSize(ImVec2(500, 350), ImGuiCond_FirstUseEver);
-        ImGui::Begin("JARVIS | 4.6.0", &showMenu, ImGuiWindowFlags_NoCollapse);
+        ImGui::Begin("NEKO HACK", &showMenu, ImGuiWindowFlags_NoCollapse);
         
         if (ImGui::BeginTabBar("Tabs")) {
             if (ImGui::BeginTabItem("ESP")) {
@@ -155,10 +155,10 @@ void RenderMenu() {
         ImGui::End();
     }
 
-    // Кружок
+    // Кружок (без надписи)
     ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
     ImGui::SetNextWindowSize(ImVec2(60, 60));
-    ImGui::Begin("JarvisCircle", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
+    ImGui::Begin("NekoCircle", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
     ImVec2 windowPos = ImGui::GetWindowPos();
     ImVec2 center = ImVec2(windowPos.x + 30, windowPos.y + 30);
     ImGui::GetWindowDrawList()->AddCircleFilled(center, 30, IM_COL32(0, 255, 0, 255));
@@ -166,7 +166,7 @@ void RenderMenu() {
     ImGui::InvisibleButton("circleBtn", ImVec2(60, 60));
     if (ImGui::IsItemClicked()) {
         showMenu = !showMenu;
-        if (showMenu) ImGui::SetWindowFocus("JARVIS | 4.6.0");
+        if (showMenu) ImGui::SetWindowFocus("NEKO HACK");
     }
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
         ImVec2 delta = ImGui::GetIO().MouseDelta;
@@ -209,16 +209,16 @@ void CheatLoop() {
         if (!localRoot) continue;
         Vec3 localPos = read_mem<Vec3>(localRoot + OFF::RelativeLocation);
 
-        // --- ViewMatrix ---
+        // ViewMatrix
         uintptr_t playerCamera = read_mem<uintptr_t>(playerController + OFF::PlayerCamera);
         if (!playerCamera) continue;
         uintptr_t cameraCache = playerCamera + OFF::CameraCache;
         float viewMatrix[16];
         memcpy(viewMatrix, reinterpret_cast<void*>(cameraCache + OFF::ViewMatrix), sizeof(viewMatrix));
 
-        int screenW = 1920, screenH = 1080; // замени на реальные размеры экрана
+        int screenW = 1920, screenH = 1080;
 
-        // --- ESP ---
+        // ESP
         if (esp_players || esp_items) {
             ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
@@ -255,7 +255,7 @@ void CheatLoop() {
             }
         }
 
-        // --- Speed Crouch ---
+        // Speed Crouch
         if (speed_crouch && localPawn) {
             uintptr_t movement = read_mem<uintptr_t>(localPawn + OFF::CharacterMovement);
             if (movement) {
@@ -263,7 +263,7 @@ void CheatLoop() {
             }
         }
 
-        // --- Long Arm ---
+        // Long Arm
         if (long_arm && localPawn) {
             write_mem<float>(localPawn + OFF::InteractDist, long_arm_value);
         }
@@ -277,7 +277,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
     LOGI("Cheat started");
     
-    // Инициализация ImGui — у тебя уже есть, оставь свою
+    // Инициализация ImGui (оставь свою)
     // ImGui::CreateContext();
     // ImGui_ImplOpenGL3_Init("#version 300 es");
     
