@@ -37,7 +37,7 @@ float long_arm_value = 3000.0f;
 struct Vec3 { float x, y, z; };
 struct Vec2 { float x, y; };
 
-// --- Чтение памяти (внутри процесса игры) ---
+// --- Чтение памяти ---
 template <typename T>
 T read_mem(uintptr_t addr) {
     if (!addr) return T{};
@@ -50,7 +50,7 @@ void write_mem(uintptr_t addr, T val) {
     *reinterpret_cast<T*>(addr) = val;
 }
 
-// Получение базы libUE4.so
+// --- База libUE4.so ---
 uintptr_t GetModuleBase() {
     FILE* f = fopen("/proc/self/maps", "r");
     if (!f) return 0;
@@ -66,7 +66,7 @@ uintptr_t GetModuleBase() {
     return base;
 }
 
-// WorldToScreen
+// --- WorldToScreen ---
 bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
     float clipX = world.x * matrix[0] + world.y * matrix[4] + world.z * matrix[8] + matrix[12];
     float clipY = world.x * matrix[1] + world.y * matrix[5] + world.z * matrix[9] + matrix[13];
@@ -107,7 +107,7 @@ void ApplyJarvisStyle() {
     style.TabRounding = 3.0f;
 }
 
-// --- Отрисовка меню и кружка ---
+// --- Меню ---
 void RenderMenu() {
     if (showMenu) {
         ApplyJarvisStyle();
@@ -155,19 +155,15 @@ void RenderMenu() {
         ImGui::End();
     }
 
-    // Плавающий кружок
+    // Кружок
     ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
     ImGui::SetNextWindowSize(ImVec2(60, 60));
     ImGui::Begin("JarvisCircle", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
-    
     ImVec2 windowPos = ImGui::GetWindowPos();
     ImVec2 center = ImVec2(windowPos.x + 30, windowPos.y + 30);
-    
     ImGui::GetWindowDrawList()->AddCircleFilled(center, 30, IM_COL32(0, 255, 0, 255));
-    
     ImGui::SetCursorScreenPos(ImVec2(windowPos.x, windowPos.y));
     ImGui::InvisibleButton("circleBtn", ImVec2(60, 60));
-    
     if (ImGui::IsItemClicked()) {
         showMenu = !showMenu;
         if (showMenu) ImGui::SetWindowFocus("JARVIS | 4.6.0");
@@ -188,48 +184,42 @@ void CheatLoop() {
             continue;
         }
 
-        // 1. Получаем GWorld
         uintptr_t gworld = read_mem<uintptr_t>(base + OFF::GWorld);
         if (!gworld) continue;
 
-        // 2. Получаем PersistentLevel
         uintptr_t persistentLevel = read_mem<uintptr_t>(gworld + OFF::PersistentLevel);
         if (!persistentLevel) continue;
 
-        // 3. Получаем Actors (TArray<AActor*>)
         uintptr_t actorsData = read_mem<uintptr_t>(persistentLevel + OFF::Actors);
-        // TODO: Добавь Count в offsets.h, обычно это +0x8 от Actors
         int actorsCount = read_mem<int>(persistentLevel + OFF::Actors + 0x8);
         if (!actorsData || actorsCount <= 0 || actorsCount > 10000) continue;
 
-        // 4. Получаем LocalPlayer
         uintptr_t localPlayers = read_mem<uintptr_t>(gworld + OFF::LocalPlayers);
         if (!localPlayers) continue;
         uintptr_t localPlayer = read_mem<uintptr_t>(localPlayers);
         if (!localPlayer) continue;
 
-        // 5. Получаем PlayerController
         uintptr_t playerController = read_mem<uintptr_t>(localPlayer + OFF::PlayerController);
         if (!playerController) continue;
 
-        // 6. Получаем AcknowledgedPawn (локальная пешка)
         uintptr_t localPawn = read_mem<uintptr_t>(playerController + OFF::AcknowledgedPawn);
         if (!localPawn) continue;
 
-        // 7. Получаем позицию локального игрока
         uintptr_t localRoot = read_mem<uintptr_t>(localPawn + OFF::RootComponent);
         if (!localRoot) continue;
         Vec3 localPos = read_mem<Vec3>(localRoot + OFF::RelativeLocation);
 
-        // 8. Получаем ViewMatrix (TODO: нет в offsets.h)
-        // uintptr_t playerCamera = read_mem<uintptr_t>(playerController + OFF::PlayerCamera);
-        // float viewMatrix[16];
-        // memcpy(viewMatrix, reinterpret_cast<void*>(playerCamera + OFF::CameraCache + 0x20), sizeof(viewMatrix));
-        float viewMatrix[16] = {0}; // Заглушка
+        // --- ViewMatrix ---
+        uintptr_t playerCamera = read_mem<uintptr_t>(playerController + OFF::PlayerCamera);
+        if (!playerCamera) continue;
+        uintptr_t cameraCache = playerCamera + OFF::CameraCache;
+        float viewMatrix[16];
+        memcpy(viewMatrix, reinterpret_cast<void*>(cameraCache + OFF::ViewMatrix), sizeof(viewMatrix));
+
+        int screenW = 1920, screenH = 1080; // замени на реальные размеры экрана
 
         // --- ESP ---
         if (esp_players || esp_items) {
-            int screenW = 1920, screenH = 1080; // Замени на реальный размер экрана
             ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
             for (int i = 0; i < actorsCount; i++) {
@@ -244,12 +234,7 @@ void CheatLoop() {
                 if (dist > esp_item_radius) continue;
 
                 Vec2 screen;
-                // Если viewMatrix не нулевая, используем w2s
-                // if (!w2s(pos, viewMatrix, screenW, screenH, screen)) continue;
-
-                // Заглушка для отрисовки (без w2s, просто в центре экрана)
-                screen.x = screenW / 2;
-                screen.y = screenH / 2;
+                if (!w2s(pos, viewMatrix, screenW, screenH, screen)) continue;
 
                 if (esp_players) {
                     if (esp_box) {
@@ -279,22 +264,20 @@ void CheatLoop() {
         }
 
         // --- Long Arm ---
-        // В offsets.h нет смещения для interactDist. 
-        // Если знаешь его, добавь в offsets.h и раскомментируй:
-        // if (long_arm && localPawn) {
-        //     write_mem<float>(localPawn + 0x7A8, long_arm_value);
-        // }
+        if (long_arm && localPawn) {
+            write_mem<float>(localPawn + OFF::InteractDist, long_arm_value);
+        }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
 
-// --- Точка входа (JNI) ---
+// --- Точка входа JNI ---
 extern "C" JNIEXPORT void JNICALL
 Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
     LOGI("Cheat started");
     
-    // Инициализация ImGui (зависит от твоей реализации)
+    // Инициализация ImGui — у тебя уже есть, оставь свою
     // ImGui::CreateContext();
     // ImGui_ImplOpenGL3_Init("#version 300 es");
     
