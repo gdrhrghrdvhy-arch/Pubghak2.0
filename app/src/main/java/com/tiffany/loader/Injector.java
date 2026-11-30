@@ -17,8 +17,8 @@ public class Injector {
 
     public static boolean waitAndInject(List<String> packages, String targetLib, String cheatLib,
                                         String bgPath, int sw, int sh, Callback cb) {
-        for (int i = 0; i < 360; i++) { // ~180 секунд
-            int pid = findPidByRoot(packages, targetLib);
+        for (int i = 0; i < 240; i++) { // ~120 секунд
+            int pid = findPidByRoot(packages, targetLib, cb);
             if (pid > 0) {
                 log(cb, "Found PID " + pid + ". Injecting...");
                 boolean ok = false;
@@ -31,62 +31,84 @@ public class Injector {
                 else    err(cb, "nativeInject failed (PID " + pid + ")");
                 return ok;
             }
+            if (i % 10 == 0 && i > 0) {
+                log(cb, "Searching for game... (" + (i / 2) + "s)");
+            }
             try { Thread.sleep(500); } catch (InterruptedException ignored) {}
         }
-        err(cb, "Timeout: libUE4.so not found.");
+        err(cb, "Timeout: Game process not found.");
         return false;
     }
 
-    private static int findPidByRoot(List<String> packages, String libName) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c", "ps");
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            
-            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line;
-            int pid = -1;
-            
-            while ((line = br.readLine()) != null) {
-                if (line.trim().isEmpty() || line.startsWith("USER") || line.contains("PID")) continue;
+    private static int findPidByRoot(List<String> packages, String libName, Callback cb) {
+        for (String pkg : packages) {
+            // 1. Пробуем через pidof (самый быстрый и точный)
+            try {
+                ProcessBuilder pb = new ProcessBuilder("su", "-c", "pidof " + pkg);
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                String line = br.readLine();
+                br.close();
                 
-                for (String pkg : packages) {
+                if (line != null && !line.trim().isEmpty()) {
+                    String[] pids = line.trim().split("\\s+");
+                    for (String pidStr : pids) {
+                        try {
+                            int pid = Integer.parseInt(pidStr);
+                            if (hasLib(pid, libName, cb)) return pid;
+                        } catch (NumberFormatException ignored) {}
+                    }
+                }
+            } catch (Exception e) {
+                log(cb, "pidof failed: " + e.getMessage());
+            }
+
+            // 2. Если pidof не сработал, ищем через ps -A
+            try {
+                ProcessBuilder pbPs = new ProcessBuilder("su", "-c", "ps -A");
+                pbPs.redirectErrorStream(true);
+                Process pPs = pbPs.start();
+                BufferedReader brPs = new BufferedReader(new InputStreamReader(pPs.getInputStream()));
+                String line;
+                while ((line = brPs.readLine()) != null) {
                     if (line.contains(pkg)) {
                         String[] parts = line.trim().split("\\s+");
                         for (String part : parts) {
                             try {
-                                int possiblePid = Integer.parseInt(part);
-                                if (possiblePid > 100) { // PID обычно больше 100
-                                    pid = possiblePid;
-                                    break;
+                                int pid = Integer.parseInt(part);
+                                if (pid > 100 && hasLib(pid, libName, cb)) {
+                                    brPs.close();
+                                    return pid;
                                 }
                             } catch (NumberFormatException ignored) {}
                         }
-                        break;
                     }
                 }
-                if (pid > 0) break;
+                brPs.close();
+            } catch (Exception e) {
+                log(cb, "ps failed: " + e.getMessage());
             }
-            br.close();
-
-            if (pid > 0) {
-                ProcessBuilder pbMaps = new ProcessBuilder("su", "-c", "cat /proc/" + pid + "/maps");
-                pbMaps.redirectErrorStream(true);
-                Process pMaps = pbMaps.start();
-                BufferedReader brMaps = new BufferedReader(new InputStreamReader(pMaps.getInputStream()));
-                
-                while ((line = brMaps.readLine()) != null) {
-                    if (line.contains(libName)) {
-                        brMaps.close();
-                        return pid;
-                    }
-                }
-                brMaps.close();
-            }
-        } catch (Exception e) {
-            // Игнорируем ошибки поиска
         }
         return -1;
+    }
+
+    private static boolean hasLib(int pid, String libName, Callback cb) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", "cat /proc/" + pid + "/maps");
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.contains(libName)) {
+                    br.close();
+                    return true;
+                }
+            }
+            br.close();
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private static void log(Callback cb, String msg) { if (cb != null) cb.onLog(msg); }
