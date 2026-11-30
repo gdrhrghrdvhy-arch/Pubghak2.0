@@ -21,11 +21,8 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final List<String> GAME_PACKAGES = Arrays.asList(
-            "com.tencent.ig", 
-            "com.rekoo.pubgm", 
-            "com.pubg.krmobile",
-            "com.vng.pubgmobile", 
-            "com.tencent.tmgp.pubgmhd"
+            "com.tencent.ig", "com.rekoo.pubgm", "com.pubg.krmobile",
+            "com.vng.pubgmobile", "com.tencent.tmgp.pubgmhd"
     );
 
     private TextView statusView;
@@ -63,7 +60,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button attachBtn = new Button(this);
-        attachBtn.setText("3. ATTACH & HIDE");
+        attachBtn.setText("3. ATTACH CHEAT");
         attachBtn.setOnClickListener(v -> attachCheat());
         root.addView(attachBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -76,8 +73,8 @@ public class MainActivity extends Activity {
         
         new Thread(() -> {
             try {
-                // Принудительно вызываем su, чтобы виртуалка показала окно запроса
-                Process p = Runtime.getRuntime().exec("su -c id");
+                ProcessBuilder pb = new ProcessBuilder("su", "-c", "id");
+                Process p = pb.start();
                 BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
                 String line = br.readLine();
                 br.close();
@@ -85,10 +82,10 @@ public class MainActivity extends Activity {
                 if (line != null && line.contains("uid=0")) {
                     uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: YES"));
                 } else {
-                    uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: NO (Access denied)"));
+                    uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: NO (Denied)"));
                 }
             } catch (Exception e) {
-                uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: NO (Error)"));
+                uiHandler.post(() -> statusView.setText("Environment: Virtual Machine\nRoot: Error"));
             }
         }).start();
     }
@@ -103,7 +100,7 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        toast("Game not installed in this virtual space");
+        toast("Game not installed");
     }
 
     private void attachCheat() {
@@ -125,8 +122,9 @@ public class MainActivity extends Activity {
                         int n;
                         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     }
-                    // Даем права на чтение всем процессам
-                    Runtime.getRuntime().exec("su -c chmod 777 " + cheatLib.getAbsolutePath()).waitFor();
+                    // Правильный вызов su через ProcessBuilder
+                    ProcessBuilder chmod = new ProcessBuilder("su", "-c", "chmod 777 " + cheatLib.getAbsolutePath());
+                    chmod.start().waitFor();
                 }
 
                 int sw = getResources().getDisplayMetrics().widthPixels;
@@ -140,12 +138,7 @@ public class MainActivity extends Activity {
                 });
 
                 if (ok) {
-                    uiHandler.post(() -> statusView.append("\nSUCCESS! Hiding Root & VM..."));
-                    // Меняем имя процесса, чтобы античит не спалил лоадер
-                    Runtime.getRuntime().exec("su -c 'echo kworker/u8:1 > /proc/self/cmdline'").waitFor();
-                    Thread.sleep(1000);
-                    // Убиваем лоадер (правильный вызов Android Process)
-                    android.os.Process.killProcess(android.os.Process.myPid());
+                    uiHandler.post(() -> statusView.append("\n\nSUCCESS! Cheat injected."));
                 }
             } catch (Exception ex) {
                 uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
