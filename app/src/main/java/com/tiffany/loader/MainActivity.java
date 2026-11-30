@@ -21,8 +21,11 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final List<String> GAME_PACKAGES = Arrays.asList(
-            "com.tencent.ig", "com.rekoo.pubgm", "com.pubg.krmobile",
-            "com.vng.pubgmobile", "com.tencent.tmgp.pubgmhd"
+            "com.tencent.ig", 
+            "com.rekoo.pubgm", 
+            "com.pubg.krmobile",
+            "com.vng.pubgmobile", 
+            "com.tencent.tmgp.pubgmhd"
     );
 
     private TextView statusView;
@@ -105,7 +108,7 @@ public class MainActivity extends Activity {
                         int n;
                         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     }
-                    // Даем права на чтение всем процессам
+                    // Даем права на чтение всем процессам внутри виртуалки
                     Runtime.getRuntime().exec("su -c chmod 777 " + cheatLib.getAbsolutePath()).waitFor();
                 }
 
@@ -124,8 +127,8 @@ public class MainActivity extends Activity {
                     // Меняем имя процесса, чтобы античит не спалил лоадер
                     Runtime.getRuntime().exec("su -c 'echo kworker/u8:1 > /proc/self/cmdline'").waitFor();
                     Thread.sleep(1000);
-                    // Убиваем лоадер
-                    Process.killProcess(Process.myPid());
+                    // Убиваем лоадер (правильный вызов Android Process)
+                    android.os.Process.killProcess(android.os.Process.myPid());
                 }
             } catch (Exception ex) {
                 uiHandler.post(() -> statusView.append("\n\nAttach failed: " + ex.getMessage()));
