@@ -12,6 +12,7 @@
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
+#include "imgui_impl_opengl3.h"
 #include "offsets.h"
 
 #define LOG_TAG "TiffanyCheat"
@@ -86,12 +87,15 @@ bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
 // --- Стиль NEKO HACK ---
 void ApplyNekoStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f); // Прозрачный, чтобы рисовать градиент
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
     style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 0.8f);
     style.Colors[ImGuiCol_TabHovered] = ImVec4(0.0f, 0.7f, 0.0f, 0.9f);
-    style.Colors[ImGuiCol_TabActive] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    
+    // ИСПРАВЛЕНО: В новых версиях ImGui TabActive переименован в TabSelected
+    style.Colors[ImGuiCol_TabSelected] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    
     style.Colors[ImGuiCol_CheckMark] = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_FrameBg] = ImVec4(0.0f, 0.2f, 0.0f, 0.8f);
     style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.0f, 0.3f, 0.0f, 0.9f);
@@ -116,18 +120,16 @@ void RenderMenu() {
         
         ImGui::Begin("NEKO HACK", &showMenu, ImGuiWindowFlags_NoCollapse);
         
-        // Рисуем красивый градиентный фон вместо картинки
         ImVec2 p = ImGui::GetCursorScreenPos();
         ImVec2 size = ImGui::GetContentRegionAvail();
         ImDrawList* draw = ImGui::GetWindowDrawList();
         
-        // Верхний левый угол темный, правый нижний — с зеленоватым оттенком
         draw->AddRectFilledMultiColor(
             p, ImVec2(p.x + size.x, p.y + size.y),
-            IM_COL32(10, 20, 10, 255),  // верх-лево
-            IM_COL32(15, 40, 15, 255),  // верх-право
-            IM_COL32(5, 10, 5, 255),    // низ-право
-            IM_COL32(0, 0, 0, 255)      // низ-лево
+            IM_COL32(10, 20, 10, 255),
+            IM_COL32(15, 40, 15, 255),
+            IM_COL32(5, 10, 5, 255),
+            IM_COL32(0, 0, 0, 255)
         );
 
         if (ImGui::BeginTabBar("Tabs")) {
