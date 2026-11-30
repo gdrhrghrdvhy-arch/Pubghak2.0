@@ -15,6 +15,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "offsets.h"
@@ -114,7 +115,7 @@ bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
 // --- Стиль NEKO HACK ---
 void ApplyNekoStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f); // Прозрачный фон
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
     style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 0.8f);
@@ -149,7 +150,7 @@ void RenderMenu() {
             ImVec2 size = ImGui::GetContentRegionAvail();
             
             ImGui::GetWindowDrawList()->AddImage(
-                (void*)(intptr_t)menu_bg_texture,
+                (ImTextureID)(intptr_t)menu_bg_texture,
                 p, ImVec2(p.x + size.x, p.y + size.y)
             );
             
