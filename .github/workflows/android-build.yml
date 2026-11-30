@@ -32,6 +32,7 @@ jobs:
         cd app/src/main/cpp/imgui
         curl -L -o imgui.cpp https://raw.githubusercontent.com/ocornut/imgui/master/imgui.cpp
         curl -L -o imgui.h https://raw.githubusercontent.com/ocornut/imgui/master/imgui.h
+        curl -L -o imconfig.h https://raw.githubusercontent.com/ocornut/imgui/master/imconfig.h
         curl -L -o imgui_draw.cpp https://raw.githubusercontent.com/ocornut/imgui/master/imgui_draw.cpp
         curl -L -o imgui_tables.cpp https://raw.githubusercontent.com/ocornut/imgui/master/imgui_tables.cpp
         curl -L -o imgui_widgets.cpp https://raw.githubusercontent.com/ocornut/imgui/master/imgui_widgets.cpp
