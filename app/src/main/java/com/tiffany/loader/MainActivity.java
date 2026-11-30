@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -19,7 +20,6 @@ import java.util.List;
 
 public class MainActivity extends Activity {
 
-    // Игры, которые поддерживаем
     private static final List<String> GAME_PACKAGES = Arrays.asList(
             "com.tencent.ig",
             "com.rekoo.pubgm",
@@ -28,42 +28,51 @@ public class MainActivity extends Activity {
             "com.tencent.tmgp.pubgmhd"
     );
 
-    // Виртуалки: VPhoneGaga + LuluBox (на случай отката)
-    private static final List<String> VIRTUAL_PACKAGES = Arrays.asList(
-            // VPhoneGaga
-            "com.vphonegaga.titan",
-            "com.vphonegaga.titan64",
-            "com.vphonegaga.titan.mg",
-            // LuluBox (оставляем)
-            "com.lody.virtual",
-            "com.lody.virtual.helper",
-            "com.lbe.parallel",
-            "com.excelliance.dualaid"
-    );
-
     private TextView statusView;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        statusView = findViewById(R.id.status);
-        Button checkBtn = findViewById(R.id.btn_check);
-        Button launchBtn = findViewById(R.id.btn_launch);
-        Button attachBtn = findViewById(R.id.btn_attach);
-
-        checkBtn.setOnClickListener(v -> checkEnvironment());
-        launchBtn.setOnClickListener(v -> launchGame());
-        attachBtn.setOnClickListener(v -> attachCheat());
-
+        buildUi();
         checkEnvironment();
     }
 
-    /** Проверяем, где мы запущены: VPhoneGaga, LuluBox или обычная система */
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+
+        statusView = new TextView(this);
+        statusView.setText("initializing...");
+        statusView.setTextIsSelectable(true);
+        root.addView(statusView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Button checkBtn = new Button(this);
+        checkBtn.setText("CHECK");
+        checkBtn.setOnClickListener(v -> checkEnvironment());
+        root.addView(checkBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button launchBtn = new Button(this);
+        launchBtn.setText("LAUNCH GAME");
+        launchBtn.setOnClickListener(v -> launchGame());
+        root.addView(launchBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button attachBtn = new Button(this);
+        attachBtn.setText("ATTACH CHEAT");
+        attachBtn.setOnClickListener(v -> attachCheat());
+        root.addView(attachBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+    }
+
     private void checkEnvironment() {
-        String env = "Unknown";
+        String env;
         if (isPackageInstalled(this, "com.vphonegaga.titan")
                 || isPackageInstalled(this, "com.vphonegaga.titan64")
                 || isPackageInstalled(this, "com.vphonegaga.titan.mg")) {
@@ -74,11 +83,11 @@ public class MainActivity extends Activity {
         } else {
             env = "System (no virtual)";
         }
-        String finalEnv = env;
-        uiHandler.post(() -> statusView.setText("Env: " + finalEnv + "\nRoot: " + (isRooted() ? "yes" : "no")));
+        final String e = env;
+        uiHandler.post(() -> statusView.setText(
+                "Env: " + e + "\nRoot: " + (isRooted() ? "yes" : "no")));
     }
 
-    /** Запускаем игру внутри текущей виртуалки */
     private void launchGame() {
         for (String pkg : GAME_PACKAGES) {
             Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
@@ -92,45 +101,38 @@ public class MainActivity extends Activity {
         toast("Game not installed in this virtual space");
     }
 
-    /** Внедряем чит */
     private void attachCheat() {
         new Thread(() -> {
             try {
-                // 1. Копируем libcheat.so во внутреннюю папку (если ещё не скопирована)
                 File cheatLib = new File(getFilesDir(), "libcheat.so");
-                if (!cheatLib.exists()) {
-                    copyAsset("libcheat.so", cheatLib);
-                }
+                if (!cheatLib.exists()) copyAsset("libcheat.so", cheatLib);
 
-                // 2. Копируем картинку меню (если нужно для ImGui)
                 File menuImg = new File(getFilesDir(), "menu.png");
-                if (!menuImg.exists()) {
-                    copyAsset("menu.png", menuImg);
+                if (!menuImg.exists()) copyAsset("menu.png", menuImg);
+
+                int sw = getResources().getDisplayMetrics().widthPixels;
+                int sh = getResources().getDisplayMetrics().heightPixels;
+
+                uiHandler.post(() -> statusView.append("\nwaiting for libUE4.so..."));
+
+                for (String pkg : GAME_PACKAGES) {
+                    uiHandler.post(() -> statusView.append("\ntrying " + pkg));
+                    boolean ok = Injector.waitAndInject(
+                            pkg, "libUE4.so",
+                            cheatLib.getAbsolutePath(),
+                            menuImg.getAbsolutePath(),
+                            sw, sh);
+                    if (ok) {
+                        uiHandler.post(() -> statusView.append("\ninjected into " + pkg));
+                        return;
+                    }
                 }
-
-                // 3. Ждём появления libUE4.so в процессе игры и внедряемся
-                Injector.waitAndInject(
-                        GAME_PACKAGES,
-                        cheatLib.getAbsolutePath(),
-                        new Injector.Callback() {
-                            @Override
-                            public void onLog(String msg) {
-                                uiHandler.post(() -> statusView.append("\n" + msg));
-                            }
-
-                            @Override
-                            public void onError(String err) {
-                                uiHandler.post(() -> toast("Inject error: " + err));
-                            }
-                        }
-                );
-            } catch (Exception e) {
-                uiHandler.post(() -> toast("Attach failed: " + e.getMessage()));
+                uiHandler.post(() -> statusView.append("\nno game process found"));
+            } catch (Exception ex) {
+                uiHandler.post(() -> statusView.append("\nattach failed: " + ex.getMessage()));
             }
         }).start();
     }
-
-    // ---------- Утилиты ----------
 
     private void copyAsset(String name, File dst) throws Exception {
         try (InputStream in = getAssets().open(name);
@@ -152,9 +154,7 @@ public class MainActivity extends Activity {
 
     private static boolean isRooted() {
         String[] paths = {"/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su"};
-        for (String p : paths) {
-            if (new File(p).exists()) return true;
-        }
+        for (String p : paths) if (new File(p).exists()) return true;
         return false;
     }
 
