@@ -1,195 +1,164 @@
 package com.tiffany.loader;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.DisplayMetrics;
 import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.ToggleButton;
-import android.graphics.Color;
+import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.List;
 
 public class MainActivity extends Activity {
-    private TextView logView;
-    private ToggleButton modeToggle;
-    private boolean cheatAttached = false;
-    private boolean rootMode = false;
-    private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private static final String[] GAME_PKGS = {
-        "com.tencent.ig",
-        "com.rekoo.pubgm",
-        "com.pubg.krmobile",
-        "com.vng.pubgmobile",
-        "com.pubg.imobile",
-        "com.tencent.tmgp.pubgmhd"
-    };
+    // Игры, которые поддерживаем
+    private static final List<String> GAME_PACKAGES = Arrays.asList(
+            "com.tencent.ig",
+            "com.rekoo.pubgm",
+            "com.pubg.krmobile",
+            "com.vng.pubgmobile",
+            "com.tencent.tmgp.pubgmhd"
+    );
 
-    private static final String[] LULU_PKGS = {
-        "com.lulu.luluboxsuper",
-        "com.Julu.luluboxsuper",
-        "com.lulu.super",
-        "com.lbe.parallel.intl",
-        "com.excelliance.dualaid"
-    };
+    // Виртуалки: VPhoneGaga + LuluBox (на случай отката)
+    private static final List<String> VIRTUAL_PACKAGES = Arrays.asList(
+            // VPhoneGaga
+            "com.vphonegaga.titan",
+            "com.vphonegaga.titan64",
+            "com.vphonegaga.titan.mg",
+            // LuluBox (оставляем)
+            "com.lody.virtual",
+            "com.lody.virtual.helper",
+            "com.lbe.parallel",
+            "com.excelliance.dualaid"
+    );
+
+    private TextView statusView;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(48, 64, 48, 48);
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
 
-        modeToggle = new ToggleButton(this);
-        modeToggle.setTextOff("MODE: VIRT (LuluBox)");
-        modeToggle.setTextOn("MODE: ROOT (Magisk)");
-        modeToggle.setChecked(false);
-        modeToggle.setOnCheckedChangeListener((v, checked) -> {
-            rootMode = checked;
-            log("mode → " + (checked ? "ROOT" : "VIRT (LuluBox)"));
-        });
+        statusView = findViewById(R.id.status);
+        Button checkBtn = findViewById(R.id.btn_check);
+        Button launchBtn = findViewById(R.id.btn_launch);
+        Button attachBtn = findViewById(R.id.btn_attach);
 
-        Button btnLog = new Button(this);
-        btnLog.setText("1 · LOG / CHECK");
-        btnLog.setOnClickListener(v -> {
-            log("— status —");
-            log("mode          : " + (rootMode ? "ROOT" : "VIRT"));
-            log("game installed: " + (findGamePkg() != null ? findGamePkg() : "not found"));
-            log("lulubox       : " + findLuluPkg());
-            log("menu_bg.png   : " + (AssetUtil.exists(this, "menu_bg.png") ? "FOUND" : "MISSING"));
-            log("cheat lib     : " + new File(getApplicationInfo().nativeLibraryDir, "libcheat.so").exists());
-            log("cheat hook    : " + (cheatAttached ? "ATTACHED" : "DETACHED"));
-            log("— end —\n");
-        });
+        checkBtn.setOnClickListener(v -> checkEnvironment());
+        launchBtn.setOnClickListener(v -> launchGame());
+        attachBtn.setOnClickListener(v -> attachCheat());
 
-        Button btnOpen = new Button(this);
-        btnOpen.setText("2 · OPEN GAME");
-        btnOpen.setOnClickListener(v -> {
-            String pkg = findGamePkg();
-            if (pkg == null) { log("game not installed."); return; }
-
-            if (rootMode) {
-                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-                if (i != null) {
-                    startActivity(i);
-                    log("opened " + pkg + " (system).");
-                } else {
-                    log("failed to open " + pkg);
-                }
-            } else {
-                String lp = findLuluPkg();
-                if (lp == null) {
-                    log("no LuluBox found. install LuluBox Super.");
-                    return;
-                }
-                Intent i = getPackageManager().getLaunchIntentForPackage(lp);
-                if (i != null) {
-                    startActivity(i);
-                    log("opened " + lp + ". now tap PUBG inside it.");
-                } else {
-                    log("failed to open LuluBox.");
-                }
-            }
-        });
-
-        Button btnAttach = new Button(this);
-        btnAttach.setText("3 · ATTACH CHEAT");
-        btnAttach.setOnClickListener(v -> {
-            if (cheatAttached) { log("already attached."); return; }
-            String pkg = findGamePkg();
-            if (pkg == null) { log("game not found."); return; }
-
-            if (!rootMode) {
-                log("VIRT mode: game must be RUNNING INSIDE LuluBox.");
-                log("open LuluBox → tap PUBG → wait to lobby → come back → ATTACH.");
-            }
-
-            log("waiting for libUE4.so in " + pkg + "...");
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            String cheatPath = getApplicationInfo().nativeLibraryDir + "/libcheat.so";
-            File bgFile = new File(getFilesDir(), "menu_bg.png");
-            AssetUtil.copyAsset(this, "menu_bg.png", bgFile);
-
-            new Thread(() -> {
-                boolean ok = Injector.waitAndInject(
-                        pkg, "libUE4.so", cheatPath,
-                        bgFile.getAbsolutePath(),
-                        dm.widthPixels, dm.heightPixels);
-                ui.post(() -> {
-                    cheatAttached = ok;
-                    log(ok ? "cheat attached. menu active." : "attach failed — see DIAG.");
-                });
-            }).start();
-        });
-
-        Button btnDiag = new Button(this);
-        btnDiag.setText("4 · DIAG / MODE HELP");
-        btnDiag.setOnClickListener(v -> {
-            log("— mode help —");
-            if (rootMode) {
-                log("ROOT mode:");
-                log("  • phone must be rooted (Magisk + Shamiko).");
-                log("  • open PUBG normally from launcher.");
-                log("  • wait for lobby, then tap ATTACH.");
-                log("  • if fails — loader needs su: check Magisk → Superuser.");
-            } else {
-                log("VIRT mode (LuluBox):");
-                log("  • PUBG AND Tiffany Loader must BOTH be inside LuluBox.");
-                log("  • open LuluBox → tap Tiffany Loader → tap OPEN GAME (opens LuluBox again).");
-                log("  • tap PUBG icon INSIDE LuluBox → wait for lobby.");
-                log("  • switch back to Tiffany Loader inside LuluBox → tap ATTACH.");
-                log("  • if game opens outside LuluBox — you tapped icon on HOME SCREEN. don't.");
-            }
-            log("— diag —");
-            log(Injector.diagnose(findGamePkg() != null ? findGamePkg() : "com.tencent.ig"));
-            log("— end —\n");
-        });
-
-        ScrollView scroll = new ScrollView(this);
-        logView = new TextView(this);
-        logView.setTextColor(Color.parseColor("#00FF66"));
-        logView.setTextSize(12);
-        logView.setText("tiffany loader ready. choose mode above.\n");
-        scroll.addView(logView);
-
-        root.addView(modeToggle);
-        root.addView(btnLog);
-        root.addView(btnOpen);
-        root.addView(btnAttach);
-        root.addView(btnDiag);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(root);
+        checkEnvironment();
     }
 
-    private String findGamePkg() {
-        for (String p : GAME_PKGS) {
-            try {
-                getPackageManager().getPackageInfo(p, 0);
-                return p;
-            } catch (PackageManager.NameNotFoundException ignored) {}
+    /** Проверяем, где мы запущены: VPhoneGaga, LuluBox или обычная система */
+    private void checkEnvironment() {
+        String env = "Unknown";
+        if (isPackageInstalled(this, "com.vphonegaga.titan")
+                || isPackageInstalled(this, "com.vphonegaga.titan64")
+                || isPackageInstalled(this, "com.vphonegaga.titan.mg")) {
+            env = "VPhoneGaga";
+        } else if (isPackageInstalled(this, "com.lody.virtual")
+                || isPackageInstalled(this, "com.lbe.parallel")) {
+            env = "LuluBox";
+        } else {
+            env = "System (no virtual)";
         }
-        return null;
+        String finalEnv = env;
+        uiHandler.post(() -> statusView.setText("Env: " + finalEnv + "\nRoot: " + (isRooted() ? "yes" : "no")));
     }
 
-    private String findLuluPkg() {
-        for (String p : LULU_PKGS) {
-            try {
-                getPackageManager().getPackageInfo(p, 0);
-                return p;
-            } catch (PackageManager.NameNotFoundException ignored) {}
+    /** Запускаем игру внутри текущей виртуалки */
+    private void launchGame() {
+        for (String pkg : GAME_PACKAGES) {
+            Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                toast("Launching " + pkg);
+                return;
+            }
         }
-        return null;
+        toast("Game not installed in this virtual space");
     }
 
-    private void log(String s) {
-        ui.post(() -> logView.append(s + "\n"));
+    /** Внедряем чит */
+    private void attachCheat() {
+        new Thread(() -> {
+            try {
+                // 1. Копируем libcheat.so во внутреннюю папку (если ещё не скопирована)
+                File cheatLib = new File(getFilesDir(), "libcheat.so");
+                if (!cheatLib.exists()) {
+                    copyAsset("libcheat.so", cheatLib);
+                }
+
+                // 2. Копируем картинку меню (если нужно для ImGui)
+                File menuImg = new File(getFilesDir(), "menu.png");
+                if (!menuImg.exists()) {
+                    copyAsset("menu.png", menuImg);
+                }
+
+                // 3. Ждём появления libUE4.so в процессе игры и внедряемся
+                Injector.waitAndInject(
+                        GAME_PACKAGES,
+                        cheatLib.getAbsolutePath(),
+                        new Injector.Callback() {
+                            @Override
+                            public void onLog(String msg) {
+                                uiHandler.post(() -> statusView.append("\n" + msg));
+                            }
+
+                            @Override
+                            public void onError(String err) {
+                                uiHandler.post(() -> toast("Inject error: " + err));
+                            }
+                        }
+                );
+            } catch (Exception e) {
+                uiHandler.post(() -> toast("Attach failed: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    // ---------- Утилиты ----------
+
+    private void copyAsset(String name, File dst) throws Exception {
+        try (InputStream in = getAssets().open(name);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+
+    private static boolean isPackageInstalled(Context ctx, String pkg) {
+        try {
+            ctx.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    private static boolean isRooted() {
+        String[] paths = {"/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su"};
+        for (String p : paths) {
+            if (new File(p).exists()) return true;
+        }
+        return false;
+    }
+
+    private void toast(String msg) {
+        uiHandler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show());
     }
 }
