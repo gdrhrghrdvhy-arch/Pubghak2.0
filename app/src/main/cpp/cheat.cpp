@@ -1,300 +1,276 @@
+#include <jni.h>
 #include <android/log.h>
-#include <EGL/egl.h>
-#include <GLES3/gl3.h>
-#include <dlfcn.h>
-#include <pthread.h>
-#include <math.h>
-#include <string.h>
-#include <stdio.h>
-#include <stdint.h>
+#include <unistd.h>
 #include <sys/mman.h>
-#include "imgui/imgui.h"
-#include "imgui/backends/imgui_impl_opengl3.h"
+#include <cstring>
+#include <cstdio>
+#include <cmath>
+#include <thread>
+#include <atomic>
 
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
-
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
 #include "offsets.h"
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TiffanyCheat", __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "TiffanyCheat", __VA_ARGS__)
+#define LOG_TAG "TiffanyCheat"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
-static bool g_esp_players  = true;
-static bool g_esp_items    = true;
-static bool g_speed_crouch = true;
-static bool g_long_arm     = true;
+// --- Глобальные настройки ---
+bool showMenu = false;
 
-static bool   g_init   = false;
-static GLuint g_bgTex  = 0;
-static int    g_sw = 0, g_sh = 0;
-static uint64_t g_ue4_base = 0;
+bool esp_players = false;
+bool esp_items = false;
+bool esp_box = true;
+bool esp_name = false;
+bool esp_health = false;
+bool esp_distance = false;
+bool esp_line = false;
+float esp_item_radius = 3000.0f;
 
-static EGLBoolean (*orig_swap)(EGLDisplay, EGLSurface) = nullptr;
+bool speed_crouch = false;
+float speed_value = 900.0f;
+bool long_arm = false;
+float long_arm_value = 3000.0f;
 
-struct FVector { float X, Y, Z; };
-struct FVector2D { float X, Y; };
-template<typename T> struct TArray { T* Data; int Count; int Max; };
-
-static inline void* ue4(uint64_t off) { return (void*)(g_ue4_base + off); }
-
-static bool w2s(FVector w, FVector2D& out, float* m, int sw, int sh) {
-    FVector v = {
-        w.X*m[0] + w.Y*m[1] + w.Z*m[2]  + m[3],
-        w.X*m[4] + w.Y*m[5] + w.Z*m[6]  + m[7],
-        w.X*m[8] + w.Y*m[9] + w.Z*m[10] + m[11]
-    };
-    float cw = w.X*m[12] + w.Y*m[13] + w.Z*m[14] + m[15];
-    if (cw < 0.01f) return false;
-    out.X = (sw * 0.5f) + (v.X / cw) * (sw * 0.5f);
-    out.Y = (sh * 0.5f) - (v.Y / cw) * (sh * 0.5f);
-    return true;
+// --- Утилиты для работы с памятью (примерные, подставь свои) ---
+template <typename T>
+T read_mem(uintptr_t addr) {
+    return *reinterpret_cast<T*>(addr);
 }
 
-static void apply_speed_crouch() {
-    if (!g_ue4_base) return;
-    auto world = *(void**)ue4(OFF::GWorld);
-    if (!world) return;
-    auto gi  = *(void**)((uint8_t*)world + OFF::LocalPlayers);
-    if (!gi) return;
-    auto lp  = *(void**)((uint8_t*)gi);
-    if (!lp) return;
-    auto pc  = *(void**)((uint8_t*)lp + OFF::PlayerController);
-    if (!pc) return;
-    auto pawn= *(void**)((uint8_t*)pc + OFF::AcknowledgedPawn);
-    if (!pawn) return;
-    auto cmc = *(void**)((uint8_t*)pawn + OFF::CharacterMovement);
-    if (!cmc) return;
-
-    float* crouch = (float*)((uint8_t*)cmc + OFF::MaxCrouchSpeed);
-    *crouch = g_speed_crouch ? 900.0f : 300.0f;
+template <typename T>
+void write_mem(uintptr_t addr, T val) {
+    *reinterpret_cast<T*>(addr) = val;
 }
 
-static void apply_long_arm() {
-    if (!g_ue4_base) return;
-    auto world = *(void**)ue4(OFF::GWorld);
-    if (!world) return;
-    auto gi  = *(void**)((uint8_t*)world + OFF::LocalPlayers);
-    if (!gi) return;
-    auto lp  = *(void**)((uint8_t*)gi);
-    if (!lp) return;
-    auto pc  = *(void**)((uint8_t*)lp + OFF::PlayerController);
-    if (!pc) return;
-    float* interactDist = (float*)((uint8_t*)pc + 0x7A8);
-    *interactDist = g_long_arm ? 3000.0f : 200.0f;
+// Функция WorldToScreen (примерная, используй свою)
+bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
+    float clipX = world.x * matrix[0] + world.y * matrix[4] + world.z * matrix[8] + matrix[12];
+    float clipY = world.x * matrix[1] + world.y * matrix[5] + world.z * matrix[9] + matrix[13];
+    float clipW = world.x * matrix[3] + world.y * matrix[7] + world.z * matrix[11] + matrix[15];
+
+    if (clipW < 0.001f) return false;
+
+    float ndcX = clipX / clipW;
+    float ndcY = clipY / clipW;
+
+    screen.x = (screenW / 2.0f) * (ndcX + 1.0f);
+    screen.y = (screenH / 2.0f) * (1.0f - ndcY);
+
+    return screen.x >= 0 && screen.x <= screenW && screen.y >= 0 && screen.y <= screenH;
 }
 
-static void esp_tick() {
-    if (!g_ue4_base || (!g_esp_players && !g_esp_items)) return;
-
-    auto world = *(void**)ue4(OFF::GWorld);
-    if (!world) return;
-    auto level = *(void**)((uint8_t*)world + OFF::PersistentLevel);
-    if (!level) return;
-    auto actors = (TArray<void*>*)((uint8_t*)level + OFF::Actors);
-    if (!actors || !actors->Data) return;
-
-    auto gi = *(void**)((uint8_t*)world + OFF::LocalPlayers);
-    if (!gi) return;
-    auto lp = *(void**)((uint8_t*)gi);
-    if (!lp) return;
-    auto pc = *(void**)((uint8_t*)lp + OFF::PlayerController);
-    if (!pc) return;
-    auto camMgr = *(void**)((uint8_t*)pc + OFF::PlayerCamera);
-    if (!camMgr) return;
-    float* mat = (float*)((uint8_t*)camMgr + OFF::CameraCache + 0x10);
-
-    auto me = *(void**)((uint8_t*)pc + OFF::AcknowledgedPawn);
-    if (!me) return;
-    auto myRoot = *(void**)((uint8_t*)me + OFF::RootComponent);
-    if (!myRoot) return;
-    FVector myPos = *(FVector*)((uint8_t*)myRoot + OFF::RelativeLocation);
-
-    auto* dl = ImGui::GetBackgroundDrawList();
-
-    for (int i = 0; i < actors->Count; i++) {
-        void* a = actors->Data[i];
-        if (!a || a == me) continue;
-
-        auto root = *(void**)((uint8_t*)a + OFF::RootComponent);
-        if (!root) continue;
-        FVector pos = *(FVector*)((uint8_t*)root + OFF::RelativeLocation);
-
-        float dx = pos.X - myPos.X, dy = pos.Y - myPos.Y, dz = pos.Z - myPos.Z;
-        float dist = sqrtf(dx*dx + dy*dy + dz*dz);
-        if (dist > 3000.0f) continue;
-
-        FVector2D sc;
-        if (!w2s(pos, sc, mat, g_sw, g_sh)) continue;
-
-        bool isPlayer = dist < 500.0f && fabsf(pos.Z - myPos.Z) < 200.0f;
-        bool isItem   = !isPlayer;
-
-        if (isPlayer && g_esp_players) {
-            dl->AddRect(ImVec2(sc.X - 20, sc.Y - 90), ImVec2(sc.X + 20, sc.Y),
-                        IM_COL32(255, 60, 60, 255), 0, 0, 1.5f);
-            char buf[32];
-            snprintf(buf, sizeof(buf), "%.0fm", dist / 100.0f);
-            dl->AddText(ImVec2(sc.X - 15, sc.Y - 110), IM_COL32(255, 60, 60, 255), buf);
-        }
-        if (isItem && g_esp_items) {
-            dl->AddText(ImVec2(sc.X, sc.Y), IM_COL32(60, 255, 120, 255), "[item]");
-        }
-    }
+// --- Стиль JARVIS ---
+void ApplyJarvisStyle() {
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.15f, 0.05f, 1.0f);
+    style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_TabHovered] = ImVec4(0.0f, 0.7f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_TabActive] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_CheckMark] = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.0f, 0.2f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Button] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_Header] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.0f, 0.6f, 0.0f, 1.0f);
+    style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
+    style.WindowRounding = 5.0f;
+    style.FrameRounding = 3.0f;
+    style.TabRounding = 3.0f;
 }
 
-extern "C" void cheat_set_bg(const char* png_path, int w, int h) {
-    int x, y, n;
-    unsigned char* data = stbi_load(png_path, &x, &y, &n, 4);
-    if (data) {
-        glGenTextures(1, &g_bgTex);
-        glBindTexture(GL_TEXTURE_2D, g_bgTex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, x, y, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        stbi_image_free(data);
-        LOGI("bg loaded %dx%d", x, y);
-    } else {
-        LOGE("bg load failed: %s", png_path);
-    }
-    g_sw = w; g_sh = h;
-}
-
-static void draw_menu() {
-    if (!g_init) {
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2((float)g_sw, (float)g_sh);
-        ImGui_ImplOpenGL3_Init("#version 300 es");
-        g_init = true;
-    }
-
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui::NewFrame();
-
-    ImGui::SetNextWindowPos(ImVec2(80, 120), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(360, 520), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Tiffany | PUBG 4.7");
-
-    if (g_bgTex) ImGui::Image((ImTextureID)(intptr_t)g_bgTex, ImVec2(340, 190));
-    else         ImGui::Dummy(ImVec2(340, 190));
-
-    ImGui::Spacing();
-    ImGui::Checkbox("ESP — players", &g_esp_players);
-    ImGui::Checkbox("ESP — items (30m)", &g_esp_items);
-    ImGui::Checkbox("Speed crouch x3", &g_speed_crouch);
-    ImGui::Checkbox("Long arm 30m", &g_long_arm);
-
-    ImGui::Spacing();
-    if (ImGui::Button("APPLY", ImVec2(340, 40))) {
-        apply_speed_crouch();
-        apply_long_arm();
-        LOGI("apply esp=%d/%d speed=%d arm=%d",
-             g_esp_players, g_esp_items, g_speed_crouch, g_long_arm);
-    }
-
-    ImGui::Separator();
-    ImGui::Text("libUE4 base: %p", (void*)g_ue4_base);
-    ImGui::Text("screen: %dx%d", g_sw, g_sh);
-    ImGui::End();
-
-    ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-}
-
-static EGLBoolean hooked_swap(EGLDisplay d, EGLSurface s) {
-    if (g_speed_crouch) apply_speed_crouch();
-    if (g_long_arm)     apply_long_arm();
-    esp_tick();
-    draw_menu();
-    return orig_swap(d, s);
-}
-
-static void make_rwx(void* addr, size_t len) {
-    uintptr_t page = (uintptr_t)addr & ~0xFFFULL;
-    size_t size = ((uintptr_t)addr + len - page + 0xFFF) & ~0xFFFULL;
-    mprotect((void*)page, size, PROT_READ | PROT_WRITE | PROT_EXEC);
-}
-
-static bool hook_egl_swap() {
-    void* lib = dlopen("libEGL.so", RTLD_NOW);
-    if (!lib) { LOGE("libEGL not found"); return false; }
-    void* sym = dlsym(lib, "eglSwapBuffers");
-    if (!sym) { LOGE("eglSwapBuffers not found"); return false; }
-
-#if defined(__aarch64__)
-    // ===== ARM64 =====
-    uint8_t backup[16];
-    memcpy(backup, sym, 16);
-
-    uint8_t* tramp = (uint8_t*)mmap(nullptr, 64,
-            PROT_READ | PROT_WRITE | PROT_EXEC,
-            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (!tramp) { LOGE("mmap tramp failed"); return false; }
-
-    memcpy(tramp, backup, 16);
-    uint32_t insn_ldr_x16 = 0x58000050;
-    uint32_t insn_br_x16  = 0xD61F0200;
-    uint64_t back_addr    = (uint64_t)sym + 16;
-    memcpy(tramp + 16, &insn_ldr_x16, 4);
-    memcpy(tramp + 20, &insn_br_x16, 4);
-    memcpy(tramp + 24, &back_addr, 8);
-
-    orig_swap = (decltype(orig_swap))tramp;
-
-    make_rwx(sym, 16);
-    uint8_t patch[16] = { 0x50, 0x00, 0x00, 0x58,
-                          0x00, 0x02, 0x1F, 0xD6 };
-    uint64_t hook_addr = (uint64_t)hooked_swap;
-    memcpy(patch + 8, &hook_addr, 8);
-    memcpy(sym, patch, 16);
-    __builtin___clear_cache((char*)sym, (char*)sym + 16);
-    LOGI("eglSwapBuffers hooked (arm64)");
-    return true;
-
-#else
-    // ===== ARM32 =====
-    uint8_t backup[8];
-    memcpy(backup, sym, 8);
-
-    uint8_t* tramp = (uint8_t*)mmap(nullptr, 32,
-            PROT_READ | PROT_WRITE | PROT_EXEC,
-            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (!tramp) { LOGE("mmap tramp failed"); return false; }
-
-    memcpy(tramp, backup, 8);
-    uint32_t insn_ldr_pc = 0xE51FF004;
-    uint32_t back_addr   = (uint32_t)sym + 8;
-    memcpy(tramp + 8, &insn_ldr_pc, 4);
-    memcpy(tramp + 12, &back_addr, 4);
-
-    orig_swap = (decltype(orig_swap))tramp;
-
-    make_rwx(sym, 8);
-    uint8_t patch[8];
-    uint32_t insn_patch = 0xE51FF004;
-    uint32_t hook_addr  = (uint32_t)hooked_swap;
-    memcpy(patch, &insn_patch, 4);
-    memcpy(patch + 4, &hook_addr, 4);
-    memcpy(sym, patch, 8);
-    __builtin___clear_cache((char*)sym, (char*)sym + 8);
-    LOGI("eglSwapBuffers hooked (arm32)");
-    return true;
-#endif
-}
-
-extern "C" void cheat_init(const char* ue4_name) {
-    g_ue4_base = (uint64_t)dlopen(ue4_name, RTLD_NOW | RTLD_NOLOAD);
-    if (!g_ue4_base) {
-        FILE* f = fopen("/proc/self/maps", "r");
-        if (f) {
-            char line[512];
-            while (fgets(line, sizeof(line), f)) {
-                if (strstr(line, "libUE4.so")) { g_ue4_base = strtoull(line, NULL, 16); break; }
+// --- Отрисовка меню и кружка ---
+void RenderMenu() {
+    // 1. Меню
+    if (showMenu) {
+        ApplyJarvisStyle();
+        ImGui::SetNextWindowSize(ImVec2(500, 350), ImGuiCond_FirstUseEver);
+        ImGui::Begin("JARVIS | 4.6.0", &showMenu, ImGuiWindowFlags_NoCollapse);
+        
+        if (ImGui::BeginTabBar("Tabs")) {
+            // ВКЛАДКА ESP
+            if (ImGui::BeginTabItem("ESP")) {
+                ImGui::Columns(2, "esp_cols", false);
+                
+                ImGui::Checkbox("ESP Игроков", &esp_players);
+                ImGui::Checkbox("ESP Предметов", &esp_items);
+                
+                ImGui::NextColumn();
+                
+                ImGui::SliderFloat("Радиус лута", &esp_item_radius, 500.0f, 5000.0f, "%.0f m");
+                
+                ImGui::Columns(1);
+                ImGui::Separator();
+                
+                ImGui::Text("Настройки игроков:");
+                ImGui::Checkbox("Бокс", &esp_box);
+                ImGui::SameLine();
+                ImGui::Checkbox("Имя", &esp_name);
+                ImGui::SameLine();
+                ImGui::Checkbox("Здоровье", &esp_health);
+                
+                ImGui::Checkbox("Дистанция", &esp_distance);
+                ImGui::SameLine();
+                ImGui::Checkbox("Линия", &esp_line);
+                
+                ImGui::EndTabItem();
             }
-            fclose(f);
+            
+            // ВКЛАДКА MOVEMENT
+            if (ImGui::BeginTabItem("MOVEMENT")) {
+                ImGui::Checkbox("Speed Crouch", &speed_crouch);
+                if (speed_crouch) {
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(150);
+                    ImGui::SliderFloat("##speed", &speed_value, 300.0f, 900.0f, "%.0f");
+                }
+                
+                ImGui::Spacing();
+                
+                ImGui::Checkbox("Long Arm", &long_arm);
+                if (long_arm) {
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(150);
+                    ImGui::SliderFloat("##longarm", &long_arm_value, 1000.0f, 5000.0f, "%.0f");
+                }
+                
+                ImGui::EndTabItem();
+            }
+            
+            ImGui::EndTabBar();
         }
+        ImGui::End();
     }
-    LOGI("cheat init, libUE4 base = %p", (void*)g_ue4_base);
-    hook_egl_swap();
+
+    // 2. Кружок (без текста)
+    ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
+    ImGui::SetNextWindowSize(ImVec2(60, 60));
+    ImGui::Begin("JarvisCircle", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
+    
+    ImVec2 windowPos = ImGui::GetWindowPos();
+    ImVec2 center = ImVec2(windowPos.x + 30, windowPos.y + 30);
+    
+    // Зелёный круг
+    ImGui::GetWindowDrawList()->AddCircleFilled(center, 30, IM_COL32(0, 255, 0, 255));
+    
+    // Невидимая кнопка для кликов и перетаскивания
+    ImGui::SetCursorScreenPos(ImVec2(windowPos.x, windowPos.y));
+    ImGui::InvisibleButton("circleBtn", ImVec2(60, 60));
+    
+    if (ImGui::IsItemClicked()) {
+        showMenu = !showMenu;
+        if (showMenu) ImGui::SetWindowFocus("JARVIS | 4.6.0");
+    }
+    
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        ImVec2 delta = ImGui::GetIO().MouseDelta;
+        ImGui::SetWindowPos(ImVec2(windowPos.x + delta.x, windowPos.y + delta.y));
+    }
+    
+    ImGui::End();
+}
+
+// --- Основная логика чита ---
+void CheatLoop() {
+    while (true) {
+        // 1. Получаем базовые адреса (подставь свои из offsets.h)
+        uintptr_t moduleBase = GetModuleBase(); // Твоя функция
+        if (!moduleBase) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
+        }
+
+        uintptr_t localPlayer = read_mem<uintptr_t>(moduleBase + OFF_LOCAL_PLAYER);
+        uintptr_t entityList = read_mem<uintptr_t>(moduleBase + OFF_ENTITY_LIST);
+
+        float viewMatrix[16]{};
+        memcpy(viewMatrix, reinterpret_cast<void*>(moduleBase + OFF_VIEW_MATRIX), sizeof(viewMatrix));
+
+        // 2. ESP
+        if (esp_players || esp_items) {
+            // Получаем размер экрана (примерно, подставь свой)
+            int screenW = 1920, screenH = 1080; 
+            
+            for (size_t i = 0; i < ENTITY_COUNT; ++i) {
+                uintptr_t entity = read_mem<uintptr_t>(entityList + i * ENTITY_SIZE);
+                if (!entity || entity == localPlayer) continue;
+
+                int health = read_mem<int>(entity + OFF_HEALTH);
+                if (health <= 0) continue;
+
+                Vec3 position = read_mem<Vec3>(entity + OFF_POSITION);
+                Vec3 head = position;
+                head.z += 72.0f;
+
+                Vec2 screen;
+                if (!w2s(head, viewMatrix, screenW, screenH, screen)) continue;
+
+                // Рисуем ESP, если включено
+                if (esp_players) {
+                    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+                    if (esp_box) {
+                        draw->AddRect(ImVec2(screen.x - 30, screen.y - 60), ImVec2(screen.x + 30, screen.y + 60), IM_COL32(255, 0, 0, 255), 0.0f, 0, 2.0f);
+                    }
+                    if (esp_name) {
+                        draw->AddText(ImVec2(screen.x - 20, screen.y - 80), IM_COL32(255, 255, 255, 255), "Enemy");
+                    }
+                    if (esp_health) {
+                        draw->AddRectFilled(ImVec2(screen.x - 35, screen.y - 60), ImVec2(screen.x - 30, screen.y - 60 + (120 * health / 100)), IM_COL32(0, 255, 0, 255));
+                    }
+                    if (esp_distance) {
+                        char buf[32];
+                        sprintf(buf, "%.0fm", screen.z); // Условно
+                        draw->AddText(ImVec2(screen.x - 15, screen.y + 70), IM_COL32(255, 255, 255, 255), buf);
+                    }
+                    if (esp_line) {
+                        draw->AddLine(ImVec2(screenW / 2, 0), ImVec2(screen.x, screen.y), IM_COL32(255, 0, 0, 255), 1.0f);
+                    }
+                }
+            }
+        }
+
+        // 3. Speed Crouch
+        if (speed_crouch && localPlayer) {
+            uintptr_t movement = read_mem<uintptr_t>(localPlayer + OFF_CHARACTER_MOVEMENT);
+            if (movement) {
+                write_mem<float>(movement + OFF_MAX_CROUCH_SPEED, speed_value);
+            }
+        }
+
+        // 4. Long Arm
+        if (long_arm && localPlayer) {
+            write_mem<float>(localPlayer + OFF_INTERACT_DIST, long_arm_value);
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+// --- Точка входа (JNI) ---
+extern "C" JNIEXPORT void JNICALL
+Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
+    LOGI("Cheat started");
+    
+    // Инициализация ImGui (примерная, зависит от твоей реализации)
+    // ImGui::CreateContext();
+    // ImGui_ImplOpenGL3_Init("#version 300 es");
+    
+    std::thread cheatThread(CheatLoop);
+    cheatThread.detach();
+    
+    // Основной цикл рендера (зависит от твоей интеграции с игрой)
+    while (true) {
+        // ImGui_ImplOpenGL3_NewFrame();
+        // ImGui::NewFrame();
+        RenderMenu();
+        // ImGui::Render();
+        // ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        
+        std::this_thread::sleep_for(std::chrono::milliseconds(16)); // ~60 FPS
+    }
 }
