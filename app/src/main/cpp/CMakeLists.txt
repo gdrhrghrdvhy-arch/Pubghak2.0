@@ -3,12 +3,10 @@ project("cheat")
 
 add_library(cheat SHARED
     cheat.cpp
-    # Исходники самого ImGui
     imgui/imgui.cpp
     imgui/imgui_draw.cpp
     imgui/imgui_tables.cpp
     imgui/imgui_widgets.cpp
-    # Бэкенд для отрисовки (если он лежит в папке backends)
     imgui/backends/imgui_impl_opengl3.cpp
 )
 
@@ -20,8 +18,12 @@ target_include_directories(cheat PRIVATE
 
 find_library(log-lib log)
 find_library(android-lib android)
+find_library(EGL-lib EGL)
+find_library(GLESv3-lib GLESv3)
 
 target_link_libraries(cheat
     ${log-lib}
     ${android-lib}
+    ${EGL-lib}
+    ${GLESv3-lib}
 )
