@@ -1,7 +1,6 @@
 #include <jni.h>
 #include <android/log.h>
 #include <unistd.h>
-#include <sys/mman.h>
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
@@ -11,13 +10,8 @@
 #include <vector>
 #include <string>
 
-#include <GLES3/gl3.h>
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
-
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
-#include "imgui_impl_opengl3.h"
 #include "offsets.h"
 
 #define LOG_TAG "TiffanyCheat"
@@ -42,29 +36,6 @@ float long_arm_value = 3000.0f;
 
 struct Vec3 { float x, y, z; };
 struct Vec2 { float x, y; };
-
-// --- Текстура фона ---
-GLuint menu_bg_texture = 0;
-int menu_bg_w = 0, menu_bg_h = 0;
-
-void LoadBgTexture(const char* path) {
-    unsigned char* data = stbi_load(path, &menu_bg_w, &menu_bg_h, nullptr, 4);
-    if (!data) {
-        LOGI("Failed to load bg image: %s", path);
-        return;
-    }
-    
-    glGenTextures(1, &menu_bg_texture);
-    glBindTexture(GL_TEXTURE_2D, menu_bg_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, menu_bg_w, menu_bg_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    
-    stbi_image_free(data);
-    LOGI("Bg texture loaded: %dx%d", menu_bg_w, menu_bg_h);
-}
 
 // --- Чтение памяти ---
 template <typename T>
@@ -115,7 +86,7 @@ bool w2s(Vec3 world, float matrix[16], int screenW, int screenH, Vec2& screen) {
 // --- Стиль NEKO HACK ---
 void ApplyNekoStyle() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f); // Прозрачный, чтобы рисовать градиент
     style.Colors[ImGuiCol_TitleBg] = ImVec4(0.0f, 0.3f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.0f, 0.4f, 0.0f, 1.0f);
     style.Colors[ImGuiCol_Tab] = ImVec4(0.0f, 0.5f, 0.0f, 0.8f);
@@ -145,20 +116,19 @@ void RenderMenu() {
         
         ImGui::Begin("NEKO HACK", &showMenu, ImGuiWindowFlags_NoCollapse);
         
-        if (menu_bg_texture != 0) {
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            ImVec2 size = ImGui::GetContentRegionAvail();
-            
-            ImGui::GetWindowDrawList()->AddImage(
-                (ImTextureID)(intptr_t)menu_bg_texture,
-                p, ImVec2(p.x + size.x, p.y + size.y)
-            );
-            
-            ImGui::GetWindowDrawList()->AddRectFilled(
-                p, ImVec2(p.x + size.x, p.y + size.y),
-                IM_COL32(0, 0, 0, 140)
-            );
-        }
+        // Рисуем красивый градиентный фон вместо картинки
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImVec2 size = ImGui::GetContentRegionAvail();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        
+        // Верхний левый угол темный, правый нижний — с зеленоватым оттенком
+        draw->AddRectFilledMultiColor(
+            p, ImVec2(p.x + size.x, p.y + size.y),
+            IM_COL32(10, 20, 10, 255),  // верх-лево
+            IM_COL32(15, 40, 15, 255),  // верх-право
+            IM_COL32(5, 10, 5, 255),    // низ-право
+            IM_COL32(0, 0, 0, 255)      // низ-лево
+        );
 
         if (ImGui::BeginTabBar("Tabs")) {
             if (ImGui::BeginTabItem("ESP")) {
@@ -319,8 +289,6 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
     LOGI("NEKO HACK started");
     
-    LoadBgTexture("/data/data/com.tiffany.loader/files/menu_bg.png");
-
     // Инициализация ImGui (оставь свою)
     // ImGui::CreateContext();
     // ImGui_ImplOpenGL3_Init("#version 300 es");
