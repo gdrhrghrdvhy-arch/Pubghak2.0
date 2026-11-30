@@ -1,10 +1,7 @@
 cmake_minimum_required(VERSION 3.18.1)
 project("cheat")
 
-add_library(cheat SHARED
-    cheat.cpp
-    stb_image.h
-)
+add_library(cheat SHARED cheat.cpp)
 
 target_include_directories(cheat PRIVATE
     ${CMAKE_SOURCE_DIR}
@@ -13,12 +10,8 @@ target_include_directories(cheat PRIVATE
 
 find_library(log-lib log)
 find_library(android-lib android)
-find_library(EGL-lib EGL)
-find_library(GLESv3-lib GLESv3)
 
 target_link_libraries(cheat
     ${log-lib}
     ${android-lib}
-    ${EGL-lib}
-    ${GLESv3-lib}
 )
