@@ -10,11 +10,11 @@ namespace OFF {
     constexpr uint64_t AcknowledgedPawn = 0x2C8;
     constexpr uint64_t PlayerCamera     = 0x3A8;
     constexpr uint64_t CameraCache      = 0x1A0;
-    constexpr uint64_t ViewMatrix       = 0x20;   // добавлено
+    constexpr uint64_t ViewMatrix       = 0x20;
     constexpr uint64_t RootComponent    = 0x1B0;
     constexpr uint64_t RelativeLocation = 0x150;
     constexpr uint64_t CharacterMovement= 0x2C0;
     constexpr uint64_t bIsCrouched      = 0x2B8;
     constexpr uint64_t MaxCrouchSpeed   = 0x238;
-    constexpr uint64_t InteractDist     = 0x7A8;  // добавлено
+    constexpr uint64_t InteractDist     = 0x7A8;
 }
