@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 #include <cstring>
 #include <cstdio>
+#include <cstdint>
 #include <cmath>
 #include <thread>
 #include <atomic>
@@ -46,7 +47,7 @@ GLuint menu_bg_texture = 0;
 int menu_bg_w = 0, menu_bg_h = 0;
 
 void LoadBgTexture(const char* path) {
-    unsigned char* data = stbi_load(path, &menu_bg_w, &menu_bg_h, NULL, 4);
+    unsigned char* data = stbi_load(path, &menu_bg_w, &menu_bg_h, nullptr, 4);
     if (!data) {
         LOGI("Failed to load bg image: %s", path);
         return;
@@ -129,7 +130,7 @@ void ApplyNekoStyle() {
     style.Colors[ImGuiCol_Header] = ImVec4(0.0f, 0.4f, 0.0f, 0.8f);
     style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.0f, 0.6f, 0.0f, 0.9f);
     style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.0f, 0.5f, 0.0f, 1.0f);
-    style.Colors[ImGuiCol_Text] = ImVec4(1.0f, 1.0f, 1.0f, 1.0f); // Белый текст
+    style.Colors[ImGuiCol_Text] = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
     style.WindowRounding = 5.0f;
     style.FrameRounding = 3.0f;
     style.TabRounding = 3.0f;
@@ -143,7 +144,6 @@ void RenderMenu() {
         
         ImGui::Begin("NEKO HACK", &showMenu, ImGuiWindowFlags_NoCollapse);
         
-        // Рисуем картинку на фоне клиентской области
         if (menu_bg_texture != 0) {
             ImVec2 p = ImGui::GetCursorScreenPos();
             ImVec2 size = ImGui::GetContentRegionAvail();
@@ -153,7 +153,6 @@ void RenderMenu() {
                 p, ImVec2(p.x + size.x, p.y + size.y)
             );
             
-            // Затемнение, чтобы текст и чекбоксы читались
             ImGui::GetWindowDrawList()->AddRectFilled(
                 p, ImVec2(p.x + size.x, p.y + size.y),
                 IM_COL32(0, 0, 0, 140)
@@ -201,7 +200,7 @@ void RenderMenu() {
         ImGui::End();
     }
 
-    // Кружок (без надписи)
+    // Кружок
     ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
     ImGui::SetNextWindowSize(ImVec2(60, 60));
     ImGui::Begin("NekoCircle", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
@@ -319,7 +318,6 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_tiffany_loader_Injector_nativeStart(JNIEnv* env, jclass clazz) {
     LOGI("NEKO HACK started");
     
-    // Загружаем картинку из папки лоадера
     LoadBgTexture("/data/data/com.tiffany.loader/files/menu_bg.png");
 
     // Инициализация ImGui (оставь свою)
